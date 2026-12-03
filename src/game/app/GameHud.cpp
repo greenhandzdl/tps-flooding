@@ -15,8 +15,12 @@ void GameHudPass::Build(gldx::RenderFrame&) {
     if (!telemetry_.showHud) return;
 
     hud.BeginSection(gldx::Hud::Anchor::TopLeft, 16.0f);
-    hud.AddLine("ISLAND ROAM | gldx third-person scene", gldx::Hud::kFg);
     char line[512];
+    std::snprintf(line, sizeof(line), "ISLAND ROAM | edit %s: %s",
+                  telemetry_.shadingObject.c_str(), telemetry_.shading.c_str());
+    hud.AddLine(line, gldx::Hud::kFg);
+    hud.AddLineAt(telemetry_.shadingLines[0], 11.0f, gldx::Hud::kDim);
+    hud.AddLineAt(telemetry_.shadingLines[1], 11.0f, gldx::Hud::kDim);
     std::snprintf(line, sizeof(line),
                   "action %s | pos %.1f %.1f %.1f | ground %.2f | water %.2f m",
                   telemetry_.action.c_str(), telemetry_.position.x, telemetry_.position.y,
@@ -36,7 +40,7 @@ void GameHudPass::Build(gldx::RenderFrame&) {
     hud.AddLines({
         "WASD move | mouse look | wheel zoom | Shift run | Space jump",
         "LMB attack (orange targets) | water enters swim automatically",
-        "F cursor | H HUD | Esc release / quit | X quit"
+        "Tab object | 1 PBR | 2 Gooch | 3 Blinn-Phong | F cursor | H HUD | Esc / X quit"
     }, gldx::Hud::kDim);
 }
 

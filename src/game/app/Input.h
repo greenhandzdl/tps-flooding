@@ -1,6 +1,9 @@
 #pragma once
 
+#include <functional>
+
 #include "game/character/Character.h"
+#include "game/render/Shading.h"
 
 namespace game {
 
@@ -19,6 +22,8 @@ public:
     [[nodiscard]] bool scripted() const noexcept { return scripted_; }
 
     bool showHud = true;
+    std::function<void(ShadingMode)> onShadingMode;
+    std::function<void()> onNextObject;
 
 private:
     gldx::OrbitCamera camera_;

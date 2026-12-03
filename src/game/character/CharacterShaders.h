@@ -133,4 +133,112 @@ void main() {
 }
 )GLSL";
 
+
+inline constexpr const char* kCharacterGoochFragment = R"GLSL(#version 410 core
+in vec3 vWorldPos;
+in vec3 vNormal;
+in vec2 vUv;
+out vec4 FragColor;
+uniform sampler2D uAlbedo;
+uniform int uHasAlbedo;
+uniform vec4 uBaseColor;
+uniform vec3 uCamPos;
+uniform vec3 uSunDir;
+uniform vec3 uSunColor;
+uniform float uSunIntensity;
+uniform vec3 uFogColor;
+uniform float uFogStart;
+uniform float uFogEnd;
+uniform int uBlended;
+void main() {
+    vec4 texel = texture(uAlbedo, vUv);
+    vec3 albedo = uBaseColor.rgb;
+    if (uHasAlbedo != 0) albedo *= texel.rgb;
+    vec3 N = normalize(vNormal);
+    vec3 V = normalize(uCamPos - vWorldPos);
+    vec3 L = normalize(-uSunDir);
+    float d = clamp(dot(N, L) * 0.5 + 0.5, 0.0, 1.0);
+    vec3 color = albedo * mix(vec3(0.58, 0.74, 1.08), vec3(1.16, 1.02, 0.78), d);
+    float rim = pow(1.0 - max(dot(N, V), 0.0), 3.0);
+    color += rim * 0.14 * uSunColor * uSunIntensity * albedo;
+    if (uFogEnd > uFogStart && uFogStart > 0.0) {
+        float f = clamp((length(uCamPos - vWorldPos) - uFogStart) / (uFogEnd - uFogStart), 0.0, 1.0);
+        color = mix(color, uFogColor, f);
+    }
+    float alpha = (uBlended != 0) ? texel.a * uBaseColor.a : 1.0;
+    FragColor = vec4(color, alpha);
+}
+)GLSL";
+
+inline constexpr const char* kCharacterBlinnPhongFragment = R"GLSL(#version 410 core
+in vec3 vWorldPos;
+in vec3 vNormal;
+in vec2 vUv;
+out vec4 FragColor;
+uniform sampler2D uAlbedo;
+uniform sampler2D uNormal;
+uniform sampler2D uMetallic;
+uniform sampler2D uRoughness;
+uniform int uHasAlbedo;
+uniform int uHasNormal;
+uniform int uHasMetallic;
+uniform int uHasRoughness;
+uniform vec4 uBaseColor;
+uniform float uMetallicFactor;
+uniform float uRoughnessFactor;
+uniform vec3 uCamPos;
+uniform vec3 uSunDir;
+uniform vec3 uSunColor;
+uniform float uSunIntensity;
+uniform vec3 uSkyColor;
+uniform vec3 uBounceColor;
+uniform vec3 uFogColor;
+uniform float uFogStart;
+uniform float uFogEnd;
+uniform int uBlended;
+mat3 CotangentFrame(vec3 N, vec3 p, vec2 uv) {
+    vec3 dp1 = dFdx(p);
+    vec3 dp2 = dFdy(p);
+    vec2 duv1 = dFdx(uv);
+    vec2 duv2 = dFdy(uv);
+    vec3 dp2perp = cross(dp2, N);
+    vec3 dp1perp = cross(N, dp1);
+    vec3 T = dp2perp * duv1.x + dp1perp * duv2.x;
+    vec3 B = dp2perp * duv1.y + dp1perp * duv2.y;
+    float invmax = inversesqrt(max(dot(T, T), dot(B, B)));
+    return mat3(T * invmax, B * invmax, N);
+}
+void main() {
+    vec4 texel = texture(uAlbedo, vUv);
+    vec3 albedo = uBaseColor.rgb;
+    if (uHasAlbedo != 0) albedo *= texel.rgb;
+    float metallic = uMetallicFactor;
+    if (uHasMetallic != 0) metallic *= texture(uMetallic, vUv).b;
+    float roughness = uRoughnessFactor;
+    if (uHasRoughness != 0) roughness *= texture(uRoughness, vUv).g;
+    roughness = clamp(roughness, 0.06, 1.0);
+    float shininess = exp2(mix(10.0, 3.0, roughness));
+    vec3 N = normalize(vNormal);
+    if (uHasNormal != 0) {
+        vec3 sampled = texture(uNormal, vUv).xyz * 2.0 - 1.0;
+        N = normalize(CotangentFrame(N, vWorldPos, vUv) * sampled);
+    }
+    vec3 V = normalize(uCamPos - vWorldPos);
+    vec3 L = normalize(-uSunDir);
+    vec3 H = normalize(V + L);
+    float NoL = max(dot(N, L), 0.0);
+    float spec = pow(max(dot(N, H), 0.0), shininess) * NoL;
+    vec3 specularTint = mix(vec3(0.04), albedo, metallic);
+    vec3 direct = albedo * (1.0 - metallic) * NoL + specularTint * spec * 1.5;
+    vec3 color = albedo * mix(uBounceColor, uSkyColor, N.y * 0.5 + 0.5)
+               + direct * uSunColor * uSunIntensity;
+    if (uFogEnd > uFogStart && uFogStart > 0.0) {
+        float f = clamp((length(uCamPos - vWorldPos) - uFogStart) / (uFogEnd - uFogStart), 0.0, 1.0);
+        color = mix(color, uFogColor, f);
+    }
+    float alpha = (uBlended != 0) ? texel.a * uBaseColor.a : 1.0;
+    FragColor = vec4(color, alpha);
+}
+)GLSL";
+
 } // namespace game::shaders

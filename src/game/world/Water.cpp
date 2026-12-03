@@ -16,7 +16,7 @@ import gldx;
 
 namespace game {
 
-Water::Water() : RenderPass("PBRWater") {}
+Water::Water(ShadingState& shading) : RenderPass("Water"), shading_(shading) {}
 
 float Water::SurfaceHeight(float x, float z, double seconds) noexcept {
     const float t = static_cast<float>(seconds);
@@ -28,12 +28,18 @@ float Water::SurfaceHeight(float x, float z, double seconds) noexcept {
 
 bool Water::Init(const Terrain& terrain, const gldx::EnvironmentMap& environment) {
     environment_ = &environment;
-    auto program = gldx::ShaderProgram::CreateFromSource(shaders::kWaterVertex, shaders::kWaterFragment);
-    if (!program) {
-        std::fprintf(stderr, "[game] water shader: %s\n", program.error().c_str());
-        return false;
+    const char* fragments[] = {shaders::kWaterFragment,
+                               shaders::kWaterGoochFragment,
+                               shaders::kWaterBlinnPhongFragment};
+    const char* labels[] = {"PBR", "Gooch", "Blinn-Phong"};
+    for (int i = 0; i < 3; ++i) {
+        auto program = gldx::ShaderProgram::CreateFromSource(shaders::kWaterVertex, fragments[i]);
+        if (!program) {
+            std::fprintf(stderr, "[game] water %s shader: %s\n", labels[i], program.error().c_str());
+            return false;
+        }
+        programs_[static_cast<std::size_t>(i)].emplace(std::move(*program));
     }
-    program_.emplace(std::move(*program));
 
     gldx::MeshData data;
     constexpr int cells = Terrain::kCells;
@@ -63,18 +69,26 @@ bool Water::Init(const Terrain& terrain, const gldx::EnvironmentMap& environment
     mesh_.Upload(std::move(data));
     heightMap_.Upload(terrain.MakeHeightDesc());
 
-    program_->Use();
-    program_->Set("uHeightMap", 0);
-    program_->Set("uEnvironment", static_cast<int>(gldx::texunit::skybox));
-    program_->Set("uHalfSize", Terrain::kHalfSize);
-    program_->Set("uHeightBounds", glm::vec2(Terrain::kEncodeMin, Terrain::kEncodeMax));
-    program_->Set("uWaterLevel", Terrain::kWaterLevel);
+    for (auto& slot : programs_) {
+        auto& program = *slot;
+        program.Use();
+        program.Set("uHeightMap", 0);
+        program.Set("uEnvironment", static_cast<int>(gldx::texunit::skybox));
+        program.Set("uHalfSize", Terrain::kHalfSize);
+        program.Set("uHeightBounds", glm::vec2(Terrain::kEncodeMin, Terrain::kEncodeMax));
+        program.Set("uWaterLevel", Terrain::kWaterLevel);
+    }
     return true;
+}
+
+bool Water::ready() const noexcept {
+    return programs_[0].has_value() && programs_[1].has_value() && programs_[2].has_value();
 }
 
 void Water::Execute(gldx::RenderFrame& frame) {
     gldx::RenderContext::AssertRenderThread("Water::Execute");
-    if (!enabled_ || !program_ || !mesh_.valid() || !frame.camera || !environment_) return;
+    if (!enabled_ || !ready() || !mesh_.valid() || !frame.camera || !environment_) return;
+    auto& program = *programs_[ShadingIndex(ModeFor(shading_, ShadingObject::Water))];
 
     glEnable(GL_DEPTH_TEST);
     glDepthFunc(GL_LESS);
@@ -84,16 +98,16 @@ void Water::Execute(gldx::RenderFrame& frame) {
     glBlendFunc(GL_ONE, GL_ONE_MINUS_SRC_ALPHA);
     glBlendFuncSeparate(GL_ONE, GL_ONE_MINUS_SRC_ALPHA, GL_ZERO, GL_ONE);
 
-    program_->Use();
-    program_->Set("uViewProj", frame.viewProj);
-    program_->Set("uCamPos", frame.camera->Position());
-    program_->Set("uSunDir", glm::normalize(frame.lightSetup.sun.direction));
-    program_->Set("uSunColor", frame.lightSetup.sun.color);
-    program_->Set("uSunIntensity", frame.lightSetup.sun.intensity);
-    program_->Set("uTime", static_cast<float>(time_));
-    program_->Set("uFogColor", frame.lightSetup.fogColor);
-    program_->Set("uFogStart", frame.lightSetup.fogStart);
-    program_->Set("uFogEnd", frame.lightSetup.fogEnd);
+    program.Use();
+    program.Set("uViewProj", frame.viewProj);
+    program.Set("uCamPos", frame.camera->Position());
+    program.Set("uSunDir", glm::normalize(frame.lightSetup.sun.direction));
+    program.Set("uSunColor", frame.lightSetup.sun.color);
+    program.Set("uSunIntensity", frame.lightSetup.sun.intensity);
+    program.Set("uTime", static_cast<float>(time_));
+    program.Set("uFogColor", frame.lightSetup.fogColor);
+    program.Set("uFogStart", frame.lightSetup.fogStart);
+    program.Set("uFogEnd", frame.lightSetup.fogEnd);
     heightMap_.Bind(0);
     environment_->sky().Bind(gldx::texunit::skybox);
     mesh_.Draw();

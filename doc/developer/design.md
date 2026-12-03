@@ -47,7 +47,8 @@
   `LocalMatrix()` 组合出 T·R·S（列主序 GLM）；
   `WorldFrom(parentWorld)` = `parentWorld * local`。
 - `SceneNode`：持有一个 `Transform`、一对**非拥有**的 `const Mesh*` +
-  `const PbrMaterial*`、一个子节点容器
+  `const PbrMaterial*`，以及默认是 PBR 的逐节点 `shading` 选择；Gooch 与
+  Blinn-Phong 可以按节点独立切换，不污染共享材质。另有一个子节点容器
   `std::vector<std::unique_ptr<SceneNode>>`，以及 `visible` / `castsShadow`
   标志。`UpdateWorld(parentWorld)` 递归下推，缓存本节点的世界矩阵与一个
   **世界空间包围球**（`center = world * localCenter`，
@@ -67,7 +68,9 @@
 
 - `RenderFrame` 是逐帧的值类型结构，拆成一个小的**核心**（足以出图：相机 + 视锥 +
   场景 + 一个光照 UBO + 一个着色器程序 + 一个目标）和若干**可选子系统记录**
-  （`sky`/`shadow`/`ibl`/`instances`/`overlay`，外加裸指针 `particles`）。每个记录
+  （`sky`/`shadow`/`ibl`/`instances`/`overlay`，外加裸指针 `particles`）。
+  `pbr` 仍是唯一必需的 scene program；`gooch` 与 `blinnPhong` 是可选的预编译
+  替代程序，`GeometryPass` 按节点模式选择，缺省回退 PBR。每个记录
   把某项功能的指针与启用开关归在一起；缺省构造即"应用没带那个子系统"，消费方都
   停在各自的 null/开关守卫后——这就是天空盒/阴影/IBL/泛光/实例化从"必须"降为"按需
   装配"的机制。`post` 如今也是可选：置空则几何/体素 pass 直渲默认帧缓冲。它不拥有

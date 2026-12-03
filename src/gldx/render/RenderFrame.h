@@ -58,6 +58,10 @@ struct RenderFrame {
     PostProcessChain* post    = nullptr;
     LightBuffer*      lights  = nullptr;
     const ShaderProgram* pbr  = nullptr;
+    // Optional, precompiled per-node alternatives. Null falls back to pbr so
+    // existing applications keep their original single-program path.
+    const ShaderProgram* gooch      = nullptr;
+    const ShaderProgram* blinnPhong = nullptr;
     LightSetup        lightSetup;      // CPU-side lighting snapshot the app applied
 
     // Interaction highlight (optional; null draws nothing extra).

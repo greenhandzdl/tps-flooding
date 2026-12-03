@@ -132,4 +132,84 @@ void main() {
 }
 )GLSL";
 
+
+inline constexpr const char* kWaterGoochFragment = R"GLSL(#version 410 core
+in vec3 vWorldPos;
+in vec3 vNormal;
+in vec2 vUV;
+out vec4 FragColor;
+uniform vec3 uCamPos;
+uniform vec3 uSunDir;
+uniform vec3 uSunColor;
+uniform float uSunIntensity;
+uniform float uTime;
+uniform float uHalfSize;
+uniform vec2 uHeightBounds;
+uniform sampler2D uHeightMap;
+uniform vec3 uFogColor;
+uniform float uFogStart;
+uniform float uFogEnd;
+void main() {
+    vec2 uv = (vWorldPos.xz + vec2(uHalfSize)) / (2.0 * uHalfSize);
+    float floorHeight = mix(uHeightBounds.x, uHeightBounds.y, texture(uHeightMap, uv).r);
+    float depth = max(vWorldPos.y - floorHeight, 0.0);
+    vec3 N = normalize(vNormal);
+    vec3 V = normalize(uCamPos - vWorldPos);
+    vec3 L = normalize(-uSunDir);
+    float d = clamp(dot(N, L) * 0.5 + 0.5, 0.0, 1.0);
+    vec3 base = mix(vec3(0.02, 0.24, 0.30), vec3(0.01, 0.08, 0.15), clamp(depth / 6.0, 0.0, 1.0));
+    vec3 color = base * mix(vec3(0.62, 0.78, 1.12), vec3(1.18, 1.04, 0.82), d);
+    float rim = pow(1.0 - max(dot(N, V), 0.0), 3.0);
+    color += rim * 0.18 * uSunColor * uSunIntensity * vec3(0.08, 0.32, 0.36);
+    float foam = (1.0 - smoothstep(0.035, 0.30, depth)) * 0.30;
+    color += foam * vec3(0.65, 0.82, 0.85);
+    float alpha = clamp(0.24 + depth * 0.12 + foam, 0.20, 0.90);
+    if (uFogEnd > uFogStart && uFogStart > 0.0) {
+        float f = clamp((length(uCamPos - vWorldPos) - uFogStart) / (uFogEnd - uFogStart), 0.0, 1.0);
+        color = mix(color, uFogColor, f);
+    }
+    FragColor = vec4(color * alpha, alpha);
+}
+)GLSL";
+
+inline constexpr const char* kWaterBlinnPhongFragment = R"GLSL(#version 410 core
+in vec3 vWorldPos;
+in vec3 vNormal;
+in vec2 vUV;
+out vec4 FragColor;
+uniform vec3 uCamPos;
+uniform vec3 uSunDir;
+uniform vec3 uSunColor;
+uniform float uSunIntensity;
+uniform float uHalfSize;
+uniform vec2 uHeightBounds;
+uniform sampler2D uHeightMap;
+uniform vec3 uFogColor;
+uniform float uFogStart;
+uniform float uFogEnd;
+void main() {
+    vec2 uv = (vWorldPos.xz + vec2(uHalfSize)) / (2.0 * uHalfSize);
+    float floorHeight = mix(uHeightBounds.x, uHeightBounds.y, texture(uHeightMap, uv).r);
+    float depth = max(vWorldPos.y - floorHeight, 0.0);
+    vec3 N = normalize(vNormal);
+    vec3 V = normalize(uCamPos - vWorldPos);
+    vec3 L = normalize(-uSunDir);
+    vec3 H = normalize(V + L);
+    float NoL = max(dot(N, L), 0.0);
+    float spec = pow(max(dot(N, H), 0.0), 96.0) * NoL;
+    vec3 base = mix(vec3(0.025, 0.30, 0.38), vec3(0.01, 0.08, 0.16), clamp(depth / 7.0, 0.0, 1.0));
+    vec3 color = base * (0.38 + uSunColor * uSunIntensity * NoL * 0.22)
+               + spec * uSunColor * uSunIntensity * 0.32;
+    float foam = (1.0 - smoothstep(0.035, 0.30, depth)) * 0.30;
+    color += foam * vec3(0.65, 0.82, 0.85);
+    float alpha = clamp(0.26 + depth * 0.10 + foam, 0.22, 0.90);
+    if (uFogEnd > uFogStart && uFogStart > 0.0) {
+        float f = clamp((length(uCamPos - vWorldPos) - uFogStart) / (uFogEnd - uFogStart), 0.0, 1.0);
+        color = mix(color, uFogColor, f);
+    }
+    // Same premultiplied-alpha contract as the PBR and Gooch water programs.
+    FragColor = vec4(color * alpha, alpha);
+}
+)GLSL";
+
 } // namespace game::shaders
