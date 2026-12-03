@@ -38,6 +38,7 @@ permissions:
 
 env:
   TARGET_NAME: GLFW_Template
+  OUTPUT_DIR_NAME: artifacts
 
 jobs:
   build:
@@ -154,7 +155,7 @@ jobs:
           echo "VCPKG_PATH=$ROOT" >> "$GITHUB_ENV"
 
       # ------------------------------------------------------------------
-      # 配置 & 构建（统一使用 Ninja，单配置，产物路径固定为 output/）
+      # 配置 & 构建（统一使用 Ninja，单配置，产物路径固定为 artifacts/）
       # ------------------------------------------------------------------
       - name: Configure
         shell: bash
@@ -164,7 +165,7 @@ jobs:
         run: |
           # 用数组传参，避免 $VCPKG_ROOT 中含空格的路径（如
           # "C:\Program Files\...\vcpkg"）被 bash 拆词。
-          ARGS=(-S . -B build -G Ninja "-DCMAKE_BUILD_TYPE=$BUILD_TYPE")
+          ARGS=(-S . -B build -G Ninja "-DCMAKE_BUILD_TYPE=$BUILD_TYPE" "-DGLDX_OUTPUT_DIR_NAME=$OUTPUT_DIR_NAME")
           if [ "$RUN_OS" = "windows" ]; then
             ARGS+=("-DCMAKE_TOOLCHAIN_FILE=$VCPKG_PATH/scripts/buildsystems/vcpkg.cmake" "-DVCPKG_TARGET_TRIPLET=x64-windows")
           fi
@@ -237,9 +238,9 @@ jobs:
         env:
           ARTIFACT: ${{ matrix.artifact }}
         run: |
-          # vcpkg 默认 shared triplet，glfw 运行期需要 dll，一并放入 output/
-          Copy-Item "$env:VCPKG_PATH\installed\x64-windows\bin\*.dll" output/ -Force
-          Compress-Archive -Path output/* -DestinationPath "$env:ARTIFACT.zip"
+          # vcpkg 默认 shared triplet，glfw 运行期需要 dll，一并放入 artifacts/
+          Copy-Item "$env:VCPKG_PATH\installed\x64-windows\bin\*.dll" "$env:OUTPUT_DIR_NAME/" -Force
+          Compress-Archive -Path "$env:OUTPUT_DIR_NAME/*" -DestinationPath "$env:ARTIFACT.zip"
 
       - name: Package (Linux / macOS)
         if: matrix.os != 'windows'
@@ -247,7 +248,7 @@ jobs:
         env:
           ARTIFACT: ${{ matrix.artifact }}
         run: |
-          cd output
+          cd "$OUTPUT_DIR_NAME"
           zip -r "../$ARTIFACT.zip" .
           cd ..
 

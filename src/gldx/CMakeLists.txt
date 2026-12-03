@@ -80,6 +80,11 @@ add_library(gldx STATIC ${GLDX_SOURCES})
 
 target_sources(gldx PUBLIC FILE_SET CXX_MODULES FILES gldx.cppm)
 
+# ModelCache's default directory follows the same runtime-output name as the
+# executables. This is private because it only affects one implementation TU.
+target_compile_definitions(gldx PRIVATE
+    GLDX_RUNTIME_OUTPUT_NAME="${GLDX_OUTPUT_DIR_NAME}")
+
 target_include_directories(gldx PUBLIC
     ${CMAKE_SOURCE_DIR}/src
     ${GLM_INCLUDE_DIR})

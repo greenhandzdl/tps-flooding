@@ -3,7 +3,7 @@
 #
 # Every subdirectory here that owns a main.cpp becomes a graphics demo target
 # with no further CMake edits: create src/demo/{feature}/main.cpp, reconfigure,
-# and it is built into output/{feature}. Each demo imports the three libraries -
+# and it is built into <GLDX_OUTPUT_DIR_NAME>/{feature}. Each demo imports the three libraries -
 # `import gldx;` (engine), `import gldxwin;` (window + frame loop) and `import
 # gldxcli;` (CLI flags) - and textually includes "gldx/core/Platform.h" for the
 # glad/glfw declarations it calls directly; the src/ include dir and the glad
@@ -11,7 +11,7 @@
 #
 # Target names are prefixed `d_` so they never collide with the primary
 # GLFW_Template target or any third-party name, while OUTPUT_NAME drops the
-# prefix so the on-disk binary is just `output/{feature}`.
+# prefix so the on-disk binary is just `<GLDX_OUTPUT_DIR_NAME>/{feature}`.
 # ============================================================================
 
 function(add_gldx_demo name)
@@ -31,7 +31,7 @@ function(add_gldx_demo name)
     target_include_directories(d_${name} PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/${name})
     set_target_properties(d_${name} PROPERTIES
         OUTPUT_NAME ${name}
-        RUNTIME_OUTPUT_DIRECTORY ${CMAKE_SOURCE_DIR}/output)
+        RUNTIME_OUTPUT_DIRECTORY ${CMAKE_RUNTIME_OUTPUT_DIRECTORY})
     # MSVC only: /bigobj, as cheap insurance against C1128 - a module importer
     # TU can exceed the default 65,279 addressable COFF sections, and the option
     # costs nothing but section-table size (linker from VC2005 or later).

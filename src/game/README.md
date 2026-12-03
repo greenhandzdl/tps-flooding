@@ -19,10 +19,10 @@
 
 ## 验证参数
 
-    ./output/GLFW_Template --quit-after 5
-    ./output/GLFW_Template --off hud --freeze-at 2 --snapshot /tmp/island.png --snap-at 3
-    ./output/GLFW_Template --action swim --off hud --freeze-at 2 --snapshot /tmp/swim.png --snap-at 3
-    ./output/GLFW_Template --action attack --off hud --freeze-at 0.5 --snapshot /tmp/attack.png --snap-at 1
+    ./artifacts/GLFW_Template --quit-after 5
+    ./artifacts/GLFW_Template --off hud --freeze-at 2 --snapshot /tmp/island.png --snap-at 3
+    ./artifacts/GLFW_Template --action swim --off hud --freeze-at 2 --snapshot /tmp/swim.png --snap-at 3
+    ./artifacts/GLFW_Template --action attack --off hud --freeze-at 0.5 --snapshot /tmp/attack.png --snap-at 1
 
 仿真使用固定 120 Hz 步长。冻结或显式截图运行时禁用交互输入，模型在帧时钟开始前完成上传。
 
