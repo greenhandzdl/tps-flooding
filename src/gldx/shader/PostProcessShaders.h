@@ -11,6 +11,8 @@
  *   kBrightPass  -> extract pixels above a luminance threshold (bloom source)
  *   kBlur        -> separable gaussian blur (run horizontally then vertically)
  *   kComposite   -> scene + bloom, exposure, ACES filmic tone map, gamma
+ *   kFxaa        -> antialias the gamma-encoded LDR image
+ *   kCopy        -> copy the gamma-encoded LDR image unchanged
  *
  * All passes draw a single fullscreen triangle generated from gl_VertexID in
  * kPostVertex, so no vertex buffer is required.
@@ -38,9 +40,13 @@ void main() {
     vec3 c = texture(uImage, vUV).rgb;
     float lum = dot(c, vec3(0.2126, 0.7152, 0.0722));
     float knee = max(uSoftKnee, 1e-4);
-    float weight = clamp((lum - uThreshold) / knee, 0.0, 1.0);
-    weight *= weight;
-    FragColor = vec4(c * weight, 1.0);
+    // Bloom is the excess-energy contribution, not a second copy of every
+    // bright pixel's full base colour. The soft knee joins lum-threshold
+    // continuously and keeps c * (contribution/lum) energy-preserving.
+    float soft = clamp(lum - uThreshold + knee, 0.0, 2.0 * knee);
+    soft = soft * soft / (4.0 * knee);
+    float contribution = max(max(lum - uThreshold, 0.0), soft);
+    FragColor = vec4(c * (contribution / max(lum, 1e-4)), 1.0);
 }
 )GLSL";
 
@@ -86,6 +92,65 @@ void main() {
     color = ACESFilm(color);
     color = pow(color, vec3(1.0 / 2.2));
     FragColor = vec4(color, 1.0);
+}
+)GLSL";
+
+// FXAA operates on the gamma-encoded RGBA8 result, not on linear HDR. This is
+// the classic five-neighbour edge-direction implementation with an eight-pixel
+// search cap; clamp-to-edge on the source texture handles screen boundaries.
+inline const char* kFxaaFragment = R"GLSL(#version 410 core
+in vec2 vUV;
+out vec4 FragColor;
+uniform sampler2D uImage;
+uniform vec2 uTexelSize;
+
+float FxaaLuma(vec3 rgb) {
+    return dot(rgb, vec3(0.299, 0.587, 0.114));
+}
+
+void main() {
+    vec3 rgbNW = texture(uImage, vUV + vec2(-1.0, -1.0) * uTexelSize).rgb;
+    vec3 rgbNE = texture(uImage, vUV + vec2( 1.0, -1.0) * uTexelSize).rgb;
+    vec3 rgbSW = texture(uImage, vUV + vec2(-1.0,  1.0) * uTexelSize).rgb;
+    vec3 rgbSE = texture(uImage, vUV + vec2( 1.0,  1.0) * uTexelSize).rgb;
+    vec3 rgbM  = texture(uImage, vUV).rgb;
+
+    float lumaNW = FxaaLuma(rgbNW);
+    float lumaNE = FxaaLuma(rgbNE);
+    float lumaSW = FxaaLuma(rgbSW);
+    float lumaSE = FxaaLuma(rgbSE);
+    float lumaM  = FxaaLuma(rgbM);
+    float lumaMin = min(lumaM, min(min(lumaNW, lumaNE), min(lumaSW, lumaSE)));
+    float lumaMax = max(lumaM, max(max(lumaNW, lumaNE), max(lumaSW, lumaSE)));
+
+    vec2 dir;
+    dir.x = -((lumaNW + lumaNE) - (lumaSW + lumaSE));
+    dir.y =  ((lumaNW + lumaSW) - (lumaNE + lumaSE));
+
+    float dirReduce = max((lumaNW + lumaNE + lumaSW + lumaSE) * 0.03125,
+                          0.0078125);
+    float rcpDirMin = 1.0 / (min(abs(dir.x), abs(dir.y)) + dirReduce);
+    dir = clamp(dir * rcpDirMin, vec2(-8.0), vec2(8.0)) * uTexelSize;
+
+    vec3 rgbA = 0.5 * (
+        texture(uImage, vUV + dir * (1.0 / 3.0 - 0.5)).rgb +
+        texture(uImage, vUV + dir * (2.0 / 3.0 - 0.5)).rgb);
+    vec3 rgbB = rgbA * 0.5 + 0.25 * (
+        texture(uImage, vUV + dir * -0.5).rgb +
+        texture(uImage, vUV + dir *  0.5).rgb);
+
+    float lumaB = FxaaLuma(rgbB);
+    FragColor = vec4((lumaB < lumaMin || lumaB > lumaMax) ? rgbA : rgbB, 1.0);
+}
+)GLSL";
+
+inline const char* kCopyFragment = R"GLSL(#version 410 core
+in vec2 vUV;
+out vec4 FragColor;
+uniform sampler2D uImage;
+
+void main() {
+    FragColor = texture(uImage, vUV);
 }
 )GLSL";
 

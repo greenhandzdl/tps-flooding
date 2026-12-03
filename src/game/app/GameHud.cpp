@@ -29,6 +29,10 @@ void GameHudPass::Build(gldx::RenderFrame&) {
     std::snprintf(line, sizeof(line), "fps %.0f | sim %.2f s | collisions %d | target hits %d",
                   telemetry_.fps, telemetry_.time, telemetry_.collisions, telemetry_.hits);
     hud.AddLine(line, gldx::Hud::kDim);
+    std::snprintf(line, sizeof(line), "%s | MSAA %dx | SSAO %s | FXAA %s",
+                  telemetry_.pipeline.c_str(), telemetry_.msaa,
+                  telemetry_.ssao ? "ON" : "OFF", telemetry_.fxaa ? "ON" : "OFF");
+    hud.AddLine(line, gldx::Hud::kDim);
     std::snprintf(line, sizeof(line), "terrain: %zu trees / %zu rocks | %s | cursor %s",
                   telemetry_.trees, telemetry_.rocks,
                   telemetry_.swimming ? "SWIM" : (telemetry_.grounded ? "GROUND" : "AIR"),
@@ -38,9 +42,9 @@ void GameHudPass::Build(gldx::RenderFrame&) {
 
     hud.BeginSection(gldx::Hud::Anchor::BottomLeft, 14.0f);
     hud.AddLines({
-        "WASD move | mouse look | wheel zoom | Shift run | Space jump",
+        "WASD move | Shift run/boost | Ctrl crouch | Space jump | mouse / wheel camera",
         "LMB attack (orange targets) | water enters swim automatically",
-        "Tab object | 1 PBR | 2 Gooch | 3 Blinn-Phong | F cursor | H HUD | Esc / X quit"
+        "Tab object | 1/2/3 selected | 4/5/6 all: PBR/Gooch/Blinn | F/H/Esc/X"
     }, gldx::Hud::kDim);
 }
 

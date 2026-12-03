@@ -3,6 +3,7 @@
 #include <algorithm>
 #include <cmath>
 #include <cstdio>
+#include <cstdlib>
 #include <random>
 #include <utility>
 
@@ -98,7 +99,7 @@ bool World::Build(std::uint32_t seed, const gldx::Texture2D& placeholder) {
     };
     if (!compile(0, shaders::kInstancePbrFragment, "PBR")
         || !compile(1, shaders::kInstanceGoochFragment, "Gooch")
-        || !compile(2, gldx::shaders::kInstancedFragment, "Blinn-Phong")) return false;
+        || !compile(2, shaders::kInstanceBlinnPhongFragment, "Blinn-Phong")) return false;
 
     BuildVegetation(seed);
     BuildTargets();
@@ -142,13 +143,32 @@ void World::BuildVegetation(std::uint32_t seed) {
         if (h < Terrain::kWaterLevel - 0.5f || x * x + z * z < 49.0f) continue;
         if (std::abs(x) < 7.0f && z > -6.0f && z < 20.0f) continue;
         const float scale = 0.45f + unit(rng) * 0.75f;
-        rockInstances.push_back({TRS(glm::vec3(x, h + 0.12f * scale, z), unit(rng) * 6.2831853f, scale),
+        const float yaw = unit(rng) * 6.2831853f;
+        rockInstances.push_back({TRS(glm::vec3(x, h + 0.12f * scale, z), yaw, scale),
                                  glm::vec4(0.82f + unit(rng) * 0.25f, 0.84f + unit(rng) * 0.20f,
                                            0.86f + unit(rng) * 0.18f, 1.0f)});
-        obstacles_.push_back({glm::vec2(x, z), 0.72f * scale});
+        Obstacle rock;
+        rock.center = glm::vec2(x, z);
+        rock.radius = 0.52f * scale; // smaller side shell than the old 0.72*scale
+        rock.kind = ObstacleKind::Rock;
+        rock.yaw = yaw;
+        rock.scale = scale;
+        rock.centerHeight = h + 0.12f * scale;
+        obstacles_.push_back(rock);
     }
     rockCount_ = rockInstances.size();
     rocks_.Create(MakeRockGeometry(), std::move(rockInstances));
+    if (std::getenv("GLDX_ROCK_REPORT")) {
+        int index = 0;
+        for (const auto& rock : obstacles_) {
+            if (rock.kind != ObstacleKind::Rock) continue;
+            const float top = rock.centerHeight + 0.65f * rock.scale;
+            std::fprintf(stderr,
+                         "[game] rock%d x=%.4f z=%.4f terrain=%.4f top=%.4f scale=%.4f yaw=%.4f\n",
+                         index++, rock.center.x, rock.center.y, top - 0.77f * rock.scale,
+                         top, rock.scale, rock.yaw);
+        }
+    }
 }
 
 void World::BuildTargets() {
@@ -198,7 +218,58 @@ void World::Update(float dt, double time) {
     scene_.Update();
 }
 
-MoveResult World::ResolveMovement(glm::vec2 current, glm::vec2 delta, float radius) const {
+namespace {
+
+// World-space point -> the ellipsoid's upper surface. The rendered rock uses
+// radii (scale, 0.65*scale, 0.85*scale) and a Y rotation, mirrored exactly here.
+bool RockTopAt(const Obstacle& rock, float x, float z, float& outHeight) noexcept {
+    const float dx = x - rock.center.x;
+    const float dz = z - rock.center.y;
+    const float c = std::cos(rock.yaw);
+    const float s = std::sin(rock.yaw);
+    const float localX = c * dx - s * dz;
+    const float localZ = s * dx + c * dz;
+    const float nx = localX / rock.scale;
+    const float nz = localZ / (0.85f * rock.scale);
+    const float horizontal = nx * nx + nz * nz;
+    if (horizontal > 1.0f) return false;
+    outHeight = rock.centerHeight + 0.65f * rock.scale * std::sqrt(std::max(0.0f, 1.0f - horizontal));
+    return true;
+}
+
+float RockSlopeAt(const Obstacle& rock, float x, float z) noexcept {
+    const float dx = x - rock.center.x;
+    const float dz = z - rock.center.y;
+    const float c = std::cos(rock.yaw);
+    const float s = std::sin(rock.yaw);
+    const float localX = c * dx - s * dz;
+    const float localZ = s * dx + c * dz;
+    const float horizontal = (localX * localX) / (rock.scale * rock.scale)
+                           + (localZ * localZ) / (0.85f * 0.85f * rock.scale * rock.scale);
+    const float root = std::sqrt(std::max(1.0f - horizontal, 1.0e-6f));
+    const float verticalRadius = 0.65f * rock.scale;
+    const float dydx = -verticalRadius * localX / (rock.scale * rock.scale * root);
+    const float dydz = -verticalRadius * localZ / (0.85f * 0.85f * rock.scale * rock.scale * root);
+    return std::sqrt(dydx * dydx + dydz * dydz);
+}
+
+} // namespace
+
+float World::GroundHeightAt(float x, float z, float feetY) const noexcept {
+    float result = terrain_.HeightAt(x, z);
+    for (const auto& obstacle : obstacles_) {
+        if (obstacle.kind != ObstacleKind::Rock) continue;
+        float top = 0.0f;
+        if (!RockTopAt(obstacle, x, z, top)) continue;
+        // A low rock can be stepped onto. A taller one only becomes support
+        // after the character has jumped close enough to its actual surface.
+        if (top - feetY <= 0.42f) result = std::max(result, top);
+    }
+    return result;
+}
+
+MoveResult World::ResolveMovement(glm::vec2 current, glm::vec2 delta, float radius,
+                                  float feetY, bool grounded) const {
     MoveResult result;
     glm::vec2 desired = current + delta;
     const float limit = Terrain::kHalfSize - 2.0f;
@@ -212,7 +283,34 @@ MoveResult World::ResolveMovement(glm::vec2 current, glm::vec2 delta, float radi
 
     for (int iteration = 0; iteration < 2; ++iteration) {
         for (const auto& obstacle : obstacles_) {
-            const float minimum = radius + obstacle.radius;
+            float sideRadius = obstacle.radius;
+            if (obstacle.kind == ObstacleKind::Rock) {
+                if (grounded) {
+                    const float maxTop = obstacle.centerHeight + 0.65f * obstacle.scale;
+                    const float terrain = terrain_.HeightAt(desired.x, desired.y);
+                    // A rock whose whole cap is step-height must remain
+                    // reachable even just outside its ellipsoid footprint;
+                    // otherwise the circular side shell blocks the first step.
+                    if (maxTop - terrain <= 0.42f) continue;
+                }
+                float top = 0.0f;
+                if (RockTopAt(obstacle, desired.x, desired.y, top)) {
+                    const float rise = top - feetY;
+                    if (!grounded && rise <= 0.08f) continue;
+                    if (grounded) {
+                        const float terrain = terrain_.HeightAt(desired.x, desired.y);
+                        if (top - terrain <= 0.42f && rise <= 0.42f) continue; // low step
+                        if (rise <= 0.0f) continue; // downhill or already above the surface
+                        if (rise <= 0.08f && RockSlopeAt(obstacle, desired.x, desired.y) <= 0.45f)
+                            continue; // walk on the cap, but do not walk up a steep side
+                    }
+                }
+                const float vertical = (feetY - obstacle.centerHeight) / (0.65f * obstacle.scale);
+                const float crossSection = 1.0f - vertical * vertical;
+                if (crossSection <= 0.0f) continue; // above the cap or below the buried base
+                sideRadius *= std::sqrt(crossSection);
+            }
+            const float minimum = radius + sideRadius;
             glm::vec2 offset = desired - obstacle.center;
             float distance = glm::length(offset);
             if (distance >= minimum) continue;
@@ -251,6 +349,26 @@ bool World::Attack(const glm::vec3& origin, const glm::vec3& forward) {
         hit = true;
     }
     return hit;
+}
+
+void World::DrawInstancesGBuffer(const gldx::ShaderProgram& program,
+                                  const gldx::RenderFrame& frame) const {
+    gldx::RenderContext::AssertRenderThread("World::DrawInstancesGBuffer");
+    glEnable(GL_DEPTH_TEST);
+    glDepthFunc(GL_LESS);
+    glDepthMask(GL_TRUE);
+    glDisable(GL_BLEND);
+    glEnable(GL_CULL_FACE);
+    program.Use();
+    program.Set("uViewProj", frame.viewProj);
+    auto draw = [&](const gldx::InstancedMesh& mesh, ShadingObject object) {
+        if (!mesh.valid()) return;
+        const int mode = shading_ ? ShadingIndex(ModeFor(*shading_, object)) : 0;
+        program.Set("uKind", 4 + mode); // Instanced PBR/Gooch/Blinn = 4/5/6
+        mesh.Draw();
+    };
+    draw(trees_, ShadingObject::Trees);
+    draw(rocks_, ShadingObject::Rocks);
 }
 
 void World::DrawInstances(gldx::RenderFrame& frame) const {

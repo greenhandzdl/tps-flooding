@@ -38,7 +38,7 @@ permissions:
 
 env:
   TARGET_NAME: GLFW_Template
-  OUTPUT_DIR_NAME: artifacts
+  OUTPUT_DIR_NAME: output
 
 jobs:
   build:
@@ -155,7 +155,7 @@ jobs:
           echo "VCPKG_PATH=$ROOT" >> "$GITHUB_ENV"
 
       # ------------------------------------------------------------------
-      # 配置 & 构建（统一使用 Ninja，单配置，产物路径固定为 artifacts/）
+      # 配置 & 构建（统一使用 Ninja，单配置，产物路径固定为 output/）
       # ------------------------------------------------------------------
       - name: Configure
         shell: bash
@@ -238,7 +238,7 @@ jobs:
         env:
           ARTIFACT: ${{ matrix.artifact }}
         run: |
-          # vcpkg 默认 shared triplet，glfw 运行期需要 dll，一并放入 artifacts/
+          # vcpkg 默认 shared triplet，glfw 运行期需要 dll，一并放入 output/
           Copy-Item "$env:VCPKG_PATH\installed\x64-windows\bin\*.dll" "$env:OUTPUT_DIR_NAME/" -Force
           Compress-Archive -Path "$env:OUTPUT_DIR_NAME/*" -DestinationPath "$env:ARTIFACT.zip"
 

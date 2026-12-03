@@ -5,7 +5,7 @@
  * @file RenderTexture.h
  * @brief GPU texture allocated empty and used as a framebuffer attachment.
  *
- * Covers the Phase 2 offscreen targets: HDR colour (RGBA16F), depth
+ * Covers offscreen targets: LDR colour (RGBA8), HDR colour (RGBA16F), depth
  * (DEPTH_COMPONENT24/32) and — when `layers` > 1 — a 2D texture array so all
  * cascaded shadow maps live in one GL_TEXTURE_2D_ARRAY sampled by
  * sampler2DArrayShadow. Render-thread only (allocation touches GL).
@@ -18,6 +18,7 @@ namespace gldx {
 class RenderTexture {
 public:
     enum class Format {
+        Rgba8,       // GL_RGBA8 colour (GL_TEXTURE_2D)
         Rgba16F,     // GL_RGBA16F colour (GL_TEXTURE_2D)
         Depth24,     // GL_DEPTH_COMPONENT24
         Depth32F,    // GL_DEPTH_COMPONENT32F

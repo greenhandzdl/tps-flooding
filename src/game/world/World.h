@@ -13,9 +13,15 @@
 
 namespace game {
 
+enum class ObstacleKind { Solid, Rock };
+
 struct Obstacle {
     glm::vec2 center{0.0f};
-    float radius = 0.5f;
+    float radius = 0.5f;       // Solid: fixed radius; Rock: widest side radius.
+    ObstacleKind kind = ObstacleKind::Solid;
+    float yaw = 0.0f;          // Rock only: instance rotation about world Y.
+    float scale = 1.0f;        // Rock only: matches the rendered instance.
+    float centerHeight = 0.0f; // Rock only: ellipsoid centre, not its top.
 };
 
 struct MoveResult {
@@ -29,10 +35,14 @@ public:
     bool Build(std::uint32_t seed, const gldx::Texture2D& placeholder);
     void Update(float dt, double time);
     void DrawInstances(gldx::RenderFrame& frame) const;
+    void DrawInstancesGBuffer(const gldx::ShaderProgram& program,
+                              const gldx::RenderFrame& frame) const;
     void SetShadingState(const ShadingState& shading) noexcept { shading_ = &shading; }
     void ApplyShading();
 
-    [[nodiscard]] MoveResult ResolveMovement(glm::vec2 current, glm::vec2 delta, float radius) const;
+    [[nodiscard]] MoveResult ResolveMovement(glm::vec2 current, glm::vec2 delta,
+                                             float radius, float feetY, bool grounded) const;
+    [[nodiscard]] float GroundHeightAt(float x, float z, float feetY) const noexcept;
     [[nodiscard]] bool Attack(const glm::vec3& origin, const glm::vec3& forward);
 
     [[nodiscard]] Terrain& terrain() noexcept { return terrain_; }

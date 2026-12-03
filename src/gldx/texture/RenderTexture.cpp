@@ -10,6 +10,7 @@ namespace {
 struct GlFormat { GLenum internal; GLenum format; GLenum type; };
 GlFormat Resolve(RenderTexture::Format f) {
     switch (f) {
+        case RenderTexture::Format::Rgba8:    return {GL_RGBA8, GL_RGBA, GL_UNSIGNED_BYTE};
         case RenderTexture::Format::Depth24:  return {GL_DEPTH_COMPONENT24, GL_DEPTH_COMPONENT, GL_FLOAT};
         case RenderTexture::Format::Depth32F: return {GL_DEPTH_COMPONENT32F, GL_DEPTH_COMPONENT, GL_FLOAT};
         case RenderTexture::Format::Rgba16F:
@@ -57,6 +58,7 @@ void RenderTexture::Allocate(Format fmt, int width, int height, int layers, bool
     width_ = width;
     height_ = height;
     layers_ = layers < 1 ? 1 : layers;
+    samples_ = 1;
     target_ = (layers_ > 1) ? GL_TEXTURE_2D_ARRAY : GL_TEXTURE_2D;
 
     const auto [internal, format, type] = Resolve(fmt);

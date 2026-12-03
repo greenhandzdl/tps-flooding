@@ -21,6 +21,9 @@ Input::Input(gldx::win::Window& window, bool scripted) : scripted_(scripted) {
     camera_.settings().pitchLimit = 1.30f;
     window.SetCloseOnEsc(false);
     SetCaptured(!scripted_);
+    if (const char* move = std::getenv("GLDX_MOVE")) scriptedMove_ = std::atoi(move);
+    if (const char* run = std::getenv("GLDX_RUN")) scriptedRun_ = std::atoi(run) != 0;
+    if (const char* crouch = std::getenv("GLDX_CROUCH")) scriptedCrouch_ = std::atoi(crouch) != 0;
     if (const char* at = std::getenv("GLDX_PRESS_AT")) pressAt_ = std::atof(at);
     if (const char* key = std::getenv("GLDX_PRESS_KEY")) pressKey_ = std::atoi(key);
 
@@ -32,6 +35,9 @@ Input::Input(gldx::win::Window& window, bool scripted) : scripted_(scripted) {
             case gldx::win::Key::Num1: if (onShadingMode) onShadingMode(ShadingMode::Pbr); break;
             case gldx::win::Key::Num2: if (onShadingMode) onShadingMode(ShadingMode::Gooch); break;
             case gldx::win::Key::Num3: if (onShadingMode) onShadingMode(ShadingMode::BlinnPhong); break;
+            case gldx::win::Key::Num4: if (onShadingAll) onShadingAll(ShadingMode::Pbr); break;
+            case gldx::win::Key::Num5: if (onShadingAll) onShadingAll(ShadingMode::Gooch); break;
+            case gldx::win::Key::Num6: if (onShadingAll) onShadingAll(ShadingMode::BlinnPhong); break;
             case gldx::win::Key::Tab: if (onNextObject) onNextObject(); break;
             case gldx::win::Key::F: SetCaptured(!captured_); break;
             case gldx::win::Key::H: showHud = !showHud; break;
@@ -96,6 +102,10 @@ void Input::PumpScripted(double time) {
         case 8: if (onShadingMode) onShadingMode(ShadingMode::Gooch); break;
         case 9: if (onShadingMode) onShadingMode(ShadingMode::BlinnPhong); break;
         case 10: if (onNextObject) onNextObject(); break;
+        case 11: scriptedCrouch_ = !scriptedCrouch_; break;
+        case 12: if (onShadingAll) onShadingAll(ShadingMode::Pbr); break;
+        case 13: if (onShadingAll) onShadingAll(ShadingMode::Gooch); break;
+        case 14: if (onShadingAll) onShadingAll(ShadingMode::BlinnPhong); break;
         default: break;
     }
 }
@@ -117,6 +127,7 @@ CharacterIntent Input::ReadIntent(gldx::win::Window& window) {
     intent.move = cameraForward * forward + cameraRight * right;
     if (glm::length(intent.move) > 1.0f) intent.move = glm::normalize(intent.move);
     intent.run = scriptedRun_ || (!scripted_ && window.KeyIsDown(gldx::win::Key::LeftShift));
+    intent.crouch = scriptedCrouch_ || (!scripted_ && window.KeyIsDown(gldx::win::Key::LeftControl));
     intent.attackPressed = attackPressed_;
     intent.jumpPressed = jumpPressed_;
     return intent;
