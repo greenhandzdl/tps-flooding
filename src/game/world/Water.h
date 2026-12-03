@@ -1,6 +1,9 @@
 #pragma once
 
+#include <array>
 #include <optional>
+
+#include "game/render/Shading.h"
 
 #include <glm/glm.hpp>
 
@@ -10,7 +13,7 @@ class Terrain;
 
 class Water final : public gldx::RenderPass {
 public:
-    Water();
+    explicit Water(ShadingState& shading);
     bool Init(const Terrain& terrain, const gldx::EnvironmentMap& environment);
 
     void Execute(gldx::RenderFrame& frame) override;
@@ -18,13 +21,14 @@ public:
     void SetTime(double seconds) noexcept { time_ = seconds; }
     void SetEnabled(bool enabled) noexcept { enabled_ = enabled; }
     [[nodiscard]] bool enabled() const noexcept { return enabled_; }
-    [[nodiscard]] bool ready() const noexcept { return program_.has_value(); }
+    [[nodiscard]] bool ready() const noexcept;
 
     // CPU counterpart of the vertex-stage wave, used for swim placement.
     [[nodiscard]] static float SurfaceHeight(float x, float z, double seconds) noexcept;
 
 private:
-    std::optional<gldx::ShaderProgram> program_;
+    ShadingState& shading_;
+    std::array<std::optional<gldx::ShaderProgram>, 3> programs_;
     gldx::Mesh mesh_;
     gldx::Texture2D heightMap_;
     const gldx::EnvironmentMap* environment_ = nullptr;

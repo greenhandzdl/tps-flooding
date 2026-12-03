@@ -1,5 +1,6 @@
 #pragma once
 
+#include <array>
 #include <string>
 
 #include <glm/glm.hpp>
@@ -9,6 +10,9 @@ namespace game {
 struct Telemetry {
     std::string action = "loading";
     std::string model = "loading";
+    std::string shading = "PBR";
+    std::string shadingObject = "Character";
+    std::array<std::string, 2> shadingLines;
     glm::vec3 position{0.0f};
     float ground = 0.0f;
     float waterDepth = 0.0f;

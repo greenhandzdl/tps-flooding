@@ -3,7 +3,9 @@
 #include <algorithm>
 #include <cmath>
 #include <cstdio>
+#include <initializer_list>
 #include <memory>
+#include <string>
 #include <utility>
 
 #include <glm/glm.hpp>
@@ -14,6 +16,7 @@ import gldxcli;
 
 #include "game/app/GameApp.h"
 #include "game/character/CharacterPass.h"
+#include "game/render/ScenePass.h"
 
 namespace game {
 namespace {
@@ -28,10 +31,36 @@ gldx::Texture2DDesc WhitePixel() {
     return desc;
 }
 
+std::string CompactShadingLine(const ShadingState& state,
+                               std::initializer_list<ShadingObject> objects) {
+    std::string result;
+    for (const ShadingObject object : objects) {
+        if (!result.empty()) result += " | ";
+        result += ShadingObjectName(object);
+        result += " ";
+        result += ShadingModeShortName(ModeFor(state, object));
+    }
+    return result;
+}
+
 } // namespace
 
 GameApp::GameApp(gldx::win::Window& window, GameOptions options)
     : window_(window), options_(std::move(options)), input_(window, options_.scripted) {
+    SetAllModes(shading_, options_.shading);
+    shading_.selected = options_.shadingObject;
+    input_.onShadingMode = [this](ShadingMode mode) {
+        SetModeFor(shading_, shading_.selected, mode);
+        std::fprintf(stderr, "[game] shading %s = %s\n",
+                     ShadingObjectName(shading_.selected), ShadingModeName(mode));
+    };
+    input_.onNextObject = [this] {
+        shading_.selected = NextShadingObject(shading_.selected);
+        std::fprintf(stderr, "[game] shading object %s (%s)\n",
+                     ShadingObjectName(shading_.selected),
+                     ShadingModeName(ModeFor(shading_, shading_.selected)));
+    };
+    world_.SetShadingState(shading_);
     input_.showHud = options_.showHud;
     input_.camera().SetYawPitch(options_.yaw, options_.pitch);
     input_.camera().SetDistance(options_.distance);
@@ -87,14 +116,16 @@ GameApp::GameApp(gldx::win::Window& window, GameOptions options)
     }
     character_.SetSpawn(glm::vec2(options_.spawnX, options_.spawnZ));
 
-    renderer_.AddPass(std::make_unique<gldx::GeometryPass>());
+    auto scenePass = std::make_unique<ScenePass>();
+    if (!scenePass->ready()) valid_ = false;
+    renderer_.AddPass(std::move(scenePass));
     renderer_.AddPass(std::make_unique<WorldPass>(world_));
     renderer_.AddPass(std::make_unique<gldx::SkyboxPass>());
-    auto characterPass = std::make_unique<CharacterPass>(character_);
+    auto characterPass = std::make_unique<CharacterPass>(character_, shading_);
     if (!characterPass->ready()) valid_ = false;
     renderer_.AddPass(std::move(characterPass));
 
-    auto waterPass = std::make_unique<Water>();
+    auto waterPass = std::make_unique<Water>(shading_);
     water_ = waterPass.get();
     if (!waterPass->Init(world_.terrain(), environment_)) valid_ = false;
     waterPass->SetEnabled(options_.water);
@@ -177,6 +208,7 @@ void GameApp::OnFrame(gldx::win::FrameInfo& info) {
     water_->SetEnabled(options_.water);
 
     auto& camera = input_.camera().camera();
+    world_.ApplyShading();
     gldx::RenderFrame frame;
     frame.camera = &camera;
     frame.scene = &world_.scene();
@@ -196,6 +228,12 @@ void GameApp::OnFrame(gldx::win::FrameInfo& info) {
     frame.overlay.font = &font_;
     frame.overlay.white = &white_;
 
+    telemetry_.shadingObject = ShadingObjectName(shading_.selected);
+    telemetry_.shading = ShadingModeName(ModeFor(shading_, shading_.selected));
+    telemetry_.shadingLines[0] = CompactShadingLine(shading_,
+        {ShadingObject::Terrain, ShadingObject::Trees, ShadingObject::Rocks, ShadingObject::Target0});
+    telemetry_.shadingLines[1] = CompactShadingLine(shading_,
+        {ShadingObject::Target1, ShadingObject::Target2, ShadingObject::Character, ShadingObject::Water});
     telemetry_.action = character_.actionName();
     telemetry_.model = character_.status();
     telemetry_.position = character_.position();

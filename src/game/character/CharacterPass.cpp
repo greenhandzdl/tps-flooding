@@ -29,21 +29,31 @@ gldx::Texture2DDesc Solid(unsigned char r, unsigned char g, unsigned char b, boo
 
 } // namespace
 
-CharacterPass::CharacterPass(Character& character)
-    : RenderPass("Character"), character_(character) {
-    auto program = gldx::ShaderProgram::CreateFromSource(
-        shaders::kCharacterVertex, shaders::kCharacterFragment);
-    if (program) program_.emplace(std::move(*program));
-    else std::fprintf(stderr, "[game] character shader: %s\n", program.error().c_str());
+CharacterPass::CharacterPass(Character& character, ShadingState& shading)
+    : RenderPass("Character"), character_(character), shading_(shading) {
+    const char* fragments[] = {shaders::kCharacterFragment,
+                               shaders::kCharacterGoochFragment,
+                               shaders::kCharacterBlinnPhongFragment};
+    const char* labels[] = {"PBR", "Gooch", "Blinn-Phong"};
+    for (int i = 0; i < 3; ++i) {
+        auto program = gldx::ShaderProgram::CreateFromSource(shaders::kCharacterVertex, fragments[i]);
+        if (program) programs_[static_cast<std::size_t>(i)].emplace(std::move(*program));
+        else std::fprintf(stderr, "[game] character %s shader: %s\n", labels[i], program.error().c_str());
+    }
     fallbackMesh_.Upload(gldx::GeometryFactory::Sphere(0.5f, 16, 10));
     white_.Upload(Solid(255, 255, 255, true));
     flatNormal_.Upload(Solid(128, 128, 255, false));
     scalar_.Upload(Solid(255, 255, 255, false));
 }
 
+bool CharacterPass::ready() const noexcept {
+    return programs_[0].has_value() && programs_[1].has_value() && programs_[2].has_value();
+}
+
 void CharacterPass::Execute(gldx::RenderFrame& frame) {
     gldx::RenderContext::AssertRenderThread("CharacterPass::Execute");
-    if (!program_ || !frame.camera) return;
+    if (!ready() || !frame.camera) return;
+    auto& program = *programs_[ShadingIndex(ModeFor(shading_, ShadingObject::Character))];
 
     glEnable(GL_DEPTH_TEST);
     glDepthFunc(GL_LESS);
@@ -53,37 +63,37 @@ void CharacterPass::Execute(gldx::RenderFrame& frame) {
     glFrontFace(GL_CCW);
     glDisable(GL_BLEND);
 
-    program_->Use();
-    program_->Set("uViewProj", frame.viewProj);
-    program_->Set("uCamPos", frame.camera->Position());
-    program_->Set("uSunDir", glm::normalize(frame.lightSetup.sun.direction));
-    program_->Set("uSunColor", frame.lightSetup.sun.color);
-    program_->Set("uSunIntensity", frame.lightSetup.sun.intensity);
-    program_->Set("uSkyColor", glm::vec3(0.20f, 0.28f, 0.38f));
-    program_->Set("uBounceColor", glm::vec3(0.12f, 0.10f, 0.075f));
-    program_->Set("uFogColor", frame.lightSetup.fogColor);
-    program_->Set("uFogStart", frame.lightSetup.fogStart);
-    program_->Set("uFogEnd", frame.lightSetup.fogEnd);
-    program_->Set("uAlbedo", 0);
-    program_->Set("uNormal", 1);
-    program_->Set("uMetallic", 2);
-    program_->Set("uRoughness", 3);
+    program.Use();
+    program.Set("uViewProj", frame.viewProj);
+    program.Set("uCamPos", frame.camera->Position());
+    program.Set("uSunDir", glm::normalize(frame.lightSetup.sun.direction));
+    program.Set("uSunColor", frame.lightSetup.sun.color);
+    program.Set("uSunIntensity", frame.lightSetup.sun.intensity);
+    program.Set("uSkyColor", glm::vec3(0.20f, 0.28f, 0.38f));
+    program.Set("uBounceColor", glm::vec3(0.12f, 0.10f, 0.075f));
+    program.Set("uFogColor", frame.lightSetup.fogColor);
+    program.Set("uFogStart", frame.lightSetup.fogStart);
+    program.Set("uFogEnd", frame.lightSetup.fogEnd);
+    program.Set("uAlbedo", 0);
+    program.Set("uNormal", 1);
+    program.Set("uMetallic", 2);
+    program.Set("uRoughness", 3);
 
     auto& model = character_.model();
     if (!character_.ready() || !model.ready() || model.palette().empty()) {
         const glm::mat4 world = character_.WorldMatrix()
             * glm::translate(glm::mat4(1.0f), glm::vec3(0.0f, 0.75f, 0.0f))
             * glm::scale(glm::mat4(1.0f), glm::vec3(0.65f, 1.50f, 0.65f));
-        program_->Set("uModel", world);
-        program_->Set("uSkinned", 0);
-        program_->Set("uBaseColor", glm::vec4(0.25f, 0.62f, 0.86f, 1.0f));
-        program_->Set("uMetallicFactor", 0.05f);
-        program_->Set("uRoughnessFactor", 0.55f);
-        program_->Set("uHasAlbedo", 0);
-        program_->Set("uHasNormal", 0);
-        program_->Set("uHasMetallic", 0);
-        program_->Set("uHasRoughness", 0);
-        program_->Set("uBlended", 0);
+        program.Set("uModel", world);
+        program.Set("uSkinned", 0);
+        program.Set("uBaseColor", glm::vec4(0.25f, 0.62f, 0.86f, 1.0f));
+        program.Set("uMetallicFactor", 0.05f);
+        program.Set("uRoughnessFactor", 0.55f);
+        program.Set("uHasAlbedo", 0);
+        program.Set("uHasNormal", 0);
+        program.Set("uHasMetallic", 0);
+        program.Set("uHasRoughness", 0);
+        program.Set("uBlended", 0);
         white_.Bind(0);
         flatNormal_.Bind(1);
         scalar_.Bind(2);
@@ -92,9 +102,9 @@ void CharacterPass::Execute(gldx::RenderFrame& frame) {
         return;
     }
 
-    program_->Set("uModel", character_.WorldMatrix());
-    program_->Set("uSkinned", 1);
-    model.BindPalette(*program_);
+    program.Set("uModel", character_.WorldMatrix());
+    program.Set("uSkinned", 1);
+    model.BindPalette(program);
     bool blending = false;
     bool cullingOff = false;
     for (std::size_t mi = 0; mi < model.meshes().size(); ++mi) {
@@ -105,18 +115,18 @@ void CharacterPass::Execute(gldx::RenderFrame& frame) {
         model.NormalOrFallback(mat).Bind(1);
         model.MetallicOrFallback(mat).Bind(2);
         model.RoughnessOrFallback(mat).Bind(3);
-        program_->Set("uHasAlbedo", model.hasAlbedo(mat) ? 1 : 0);
-        program_->Set("uHasNormal", model.hasNormal(mat) ? 1 : 0);
-        program_->Set("uHasMetallic", model.hasMetallic(mat) ? 1 : 0);
-        program_->Set("uHasRoughness", model.hasRoughness(mat) ? 1 : 0);
+        program.Set("uHasAlbedo", model.hasAlbedo(mat) ? 1 : 0);
+        program.Set("uHasNormal", model.hasNormal(mat) ? 1 : 0);
+        program.Set("uHasMetallic", model.hasMetallic(mat) ? 1 : 0);
+        program.Set("uHasRoughness", model.hasRoughness(mat) ? 1 : 0);
         if (const auto* material = model.MaterialFor(mi)) {
-            program_->Set("uBaseColor", material->baseColor);
-            program_->Set("uMetallicFactor", material->metallic);
-            program_->Set("uRoughnessFactor", material->roughness);
+            program.Set("uBaseColor", material->baseColor);
+            program.Set("uMetallicFactor", material->metallic);
+            program.Set("uRoughnessFactor", material->roughness);
         } else {
-            program_->Set("uBaseColor", glm::vec4(1.0f));
-            program_->Set("uMetallicFactor", 0.0f);
-            program_->Set("uRoughnessFactor", 0.5f);
+            program.Set("uBaseColor", glm::vec4(1.0f));
+            program.Set("uMetallicFactor", 0.0f);
+            program.Set("uRoughnessFactor", 0.5f);
         }
 
         const bool blended = model.isBlended(mat);
@@ -131,7 +141,7 @@ void CharacterPass::Execute(gldx::RenderFrame& frame) {
                 glDepthMask(GL_TRUE);
             }
         }
-        program_->Set("uBlended", blended ? 1 : 0);
+        program.Set("uBlended", blended ? 1 : 0);
 
         const bool twoSided = model.isTwoSided(mat);
         if (twoSided != cullingOff) {

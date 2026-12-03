@@ -29,6 +29,10 @@
 
 namespace gldx {
 
+// Fragment-lighting model selected independently for each renderable node.
+// Programs live in RenderFrame; this is only the node's persisted preference.
+enum class ShadingModel : int { Pbr = 0, Gooch = 1, BlinnPhong = 2 };
+
 class SceneNode {
 public:
     SceneNode() = default;
@@ -79,6 +83,7 @@ public:
 
     bool visible     = true;
     bool castsShadow = true;
+    ShadingModel shading = ShadingModel::Pbr;
     int  id          = -1;   // free slot the app can use for HUD / picking labels
 
 private:

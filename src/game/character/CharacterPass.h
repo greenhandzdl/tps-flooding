@@ -1,6 +1,9 @@
 #pragma once
 
+#include <array>
 #include <optional>
+
+#include "game/render/Shading.h"
 
 namespace game {
 
@@ -8,13 +11,15 @@ class Character;
 
 class CharacterPass final : public gldx::RenderPass {
 public:
-    explicit CharacterPass(Character& character);
+    CharacterPass(Character& character, ShadingState& shading);
     void Execute(gldx::RenderFrame& frame) override;
-    [[nodiscard]] bool ready() const noexcept { return program_.has_value(); }
+    [[nodiscard]] bool ready() const noexcept;
+
 
 private:
     Character& character_;
-    std::optional<gldx::ShaderProgram> program_;
+    ShadingState& shading_;
+    std::array<std::optional<gldx::ShaderProgram>, 3> programs_;
     gldx::Mesh fallbackMesh_;
     gldx::Texture2D white_;
     gldx::Texture2D flatNormal_;

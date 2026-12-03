@@ -111,8 +111,6 @@ void GeometryPass::Execute(RenderFrame& f) {
     f.lights->Bind();
     if (f.shadow.map) f.shadow.map->BindUniform();
 
-    const ShaderProgram& pbr = *f.pbr;
-    pbr.Use();
     // Point the statically-declared shadow / IBL samplers at their dedicated
     // units and back each unit with a type-correct 1x1 stand-in. This has to run
     // before the draws and regardless of uUseShadow / uUseIbl: the samplers stay
@@ -120,10 +118,23 @@ void GeometryPass::Execute(RenderFrame& f) {
     // the whole draw on Apple's driver. A real subsystem rebinds its unit right
     // afterwards, so this only takes effect where the subsystem is absent.
     EnsureSamplerPlaceholders();
-    pbr.Set("uShadowMap",  static_cast<int>(texunit::shadowArray));
-    pbr.Set("uIrradiance", static_cast<int>(texunit::irradiance));
-    pbr.Set("uPrefilter",  static_cast<int>(texunit::prefilter));
-    pbr.Set("uBrdfLut",    static_cast<int>(texunit::brdfLut));
+
+    // All alternatives are compiled and owned by the application. Set their
+    // frame uniforms once, then select per node without rebuilding the target
+    // or repeating the shadow/IBL setup. Missing alternatives fall back to PBR,
+    // which also preserves every pre-existing single-program caller.
+    const ShaderProgram* scenePrograms[] = {f.pbr, f.gooch, f.blinnPhong};
+    for (const ShaderProgram* program : scenePrograms) {
+        if (!program) continue;
+        program->Use();
+        program->Set("uShadowMap",  static_cast<int>(texunit::shadowArray));
+        program->Set("uIrradiance", static_cast<int>(texunit::irradiance));
+        program->Set("uPrefilter",  static_cast<int>(texunit::prefilter));
+        program->Set("uBrdfLut",    static_cast<int>(texunit::brdfLut));
+        program->Set("uViewProj", f.viewProj);
+        program->Set("uUseShadow", (f.shadow.enabled && f.shadow.map) ? 1 : 0);
+        program->Set("uUseIbl", (f.ibl.enabled && f.sky.env) ? 1 : 0);
+    }
     glActiveTexture(GL_TEXTURE0 + texunit::shadowArray);
     glBindTexture(GL_TEXTURE_2D_ARRAY, phShadowArray_);
     glActiveTexture(GL_TEXTURE0 + texunit::irradiance);
@@ -133,11 +144,6 @@ void GeometryPass::Execute(RenderFrame& f) {
     glActiveTexture(GL_TEXTURE0 + texunit::brdfLut);
     glBindTexture(GL_TEXTURE_2D, phBrdfLut_);
     glActiveTexture(GL_TEXTURE0);
-    pbr.Set("uViewProj", f.viewProj);
-    // Ask for the feature only where the data behind it exists: the shader
-    // would otherwise sample a shadow array or IBL set that was never bound.
-    pbr.Set("uUseShadow", (f.shadow.enabled && f.shadow.map) ? 1 : 0);
-    pbr.Set("uUseIbl", (f.ibl.enabled && f.sky.env) ? 1 : 0);
 
     if (f.shadow.map) f.shadow.map->Bind(texunit::shadowArray);
     if (f.sky.env) {
@@ -148,19 +154,27 @@ void GeometryPass::Execute(RenderFrame& f) {
     }
 
     int visible = 0;
+    const ShaderProgram* activeProgram = nullptr;
     for (SceneNode* n : f.scene->Renderables()) {
         if (f.frustum && !f.frustum->SphereVisible(n->worldCenter(), n->worldRadius())) continue;
         ++visible;
-        pbr.Set("uModel", n->world());
-        pbr.Set("uNormalMatrix", glm::transpose(glm::inverse(glm::mat3(n->world()))));
+        const ShaderProgram* program = f.pbr;
+        if (n->shading == ShadingModel::Gooch && f.gooch) program = f.gooch;
+        else if (n->shading == ShadingModel::BlinnPhong && f.blinnPhong) program = f.blinnPhong;
+        if (program != activeProgram) {
+            program->Use();
+            activeProgram = program;
+        }
+        program->Set("uModel", n->world());
+        program->Set("uNormalMatrix", glm::transpose(glm::inverse(glm::mat3(n->world()))));
         if (n == f.selected) {
             PbrMaterial hl = *n->material();          // copy: highlight is per-frame
             hl.baseColor = glm::vec4(1.0f, 0.85f, 0.2f, 1.0f);
             hl.metallic  = 0.1f;
             hl.roughness = 0.25f;
-            hl.Apply(pbr);
+            hl.Apply(*program);
         } else {
-            n->material()->Apply(pbr);
+            n->material()->Apply(*program);
         }
         n->mesh()->Draw();
     }

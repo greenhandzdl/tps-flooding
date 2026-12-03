@@ -29,6 +29,10 @@ Input::Input(gldx::win::Window& window, bool scripted) : scripted_(scripted) {
         if (scripted_ || action != gldx::win::KeyAction::Press) return;
         switch (key) {
             case gldx::win::Key::Space: jumpPressed_ = true; break;
+            case gldx::win::Key::Num1: if (onShadingMode) onShadingMode(ShadingMode::Pbr); break;
+            case gldx::win::Key::Num2: if (onShadingMode) onShadingMode(ShadingMode::Gooch); break;
+            case gldx::win::Key::Num3: if (onShadingMode) onShadingMode(ShadingMode::BlinnPhong); break;
+            case gldx::win::Key::Tab: if (onNextObject) onNextObject(); break;
             case gldx::win::Key::F: SetCaptured(!captured_); break;
             case gldx::win::Key::H: showHud = !showHud; break;
             case gldx::win::Key::X: win.Close(); break;
@@ -88,6 +92,10 @@ void Input::PumpScripted(double time) {
         case 2: scriptedMove_ = 1; scriptedRun_ = true; break;
         case 5: attackPressed_ = true; break;
         case 6: jumpPressed_ = true; break;
+        case 7: if (onShadingMode) onShadingMode(ShadingMode::Pbr); break;
+        case 8: if (onShadingMode) onShadingMode(ShadingMode::Gooch); break;
+        case 9: if (onShadingMode) onShadingMode(ShadingMode::BlinnPhong); break;
+        case 10: if (onNextObject) onNextObject(); break;
         default: break;
     }
 }

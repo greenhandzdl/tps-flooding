@@ -7,6 +7,7 @@
  *
  * Grouped families:
  *   - PBR:        metallic/roughment forward shader with IBL + cascaded shadows.
+ *   - Styles:     per-node Gooch + Blinn-Phong alternatives, independently linked.
  *   - DepthOnly:  shadow-caster pass (writes only gl_FragDepth via fixed function).
  *   - Skybox:     samples the source environment cube as the background.
  *
@@ -18,6 +19,8 @@
  */
 
 #include <glad/gl.h>
+
+#include <string>
 
 namespace gldx::shaders {
 
@@ -259,6 +262,182 @@ void main() {
     // post-process composite (see PostProcessShaders.h / PostProcessChain).
     color = ApplyFog(color, vWorldPos);
     FragColor = vec4(color, alpha);
+}
+)GLSL";
+
+// ---------------------------------------------------------------------------
+// Per-node non-PBR alternatives. They share PBR's vertex stage, material
+// uniform names, LightingBlock/ShadowBlock layouts and linear-HDR contract.
+// Each is linked as its own program; switching a node never recompiles GLSL.
+// ---------------------------------------------------------------------------
+inline const char* kStyleFragmentCommon = R"GLSL(
+struct PL { vec4 posRange; vec4 colorIntensity; };
+layout(std140) uniform LightingBlock {
+    vec4 cameraPos;
+    vec4 dirColor;
+    vec4 dirDirection;
+    vec4 ambientTint;
+    ivec4 pointCount;
+    PL points[32];
+    vec4 fogColor;
+    vec4 fogParams;
+};
+layout(std140) uniform ShadowBlock {
+    mat4 lightMat[4];
+    vec4 cascadeSplits;
+    vec4 shadowParams;
+};
+uniform sampler2D uAlbedo;
+uniform sampler2D uMetalRough;
+uniform sampler2D uAo;
+uniform sampler2D uNormal;
+uniform sampler2DArrayShadow uShadowMap;
+uniform int uHasAlbedo;
+uniform int uHasMetalRough;
+uniform int uHasNormal;
+uniform int uHasAo;
+uniform int uUseShadow;
+uniform vec4 uBaseColor;
+uniform float uMetallic;
+uniform float uRoughness;
+uniform float uNormalScale;
+uniform float uAlphaCutoff;
+
+vec3 StyleNormal() {
+    vec3 n = normalize(vNormal);
+    if (uHasNormal == 1) {
+        vec3 t = normalize(vTangent);
+        t = normalize(t - dot(t, n) * n);
+        vec3 b = cross(n, t);
+        vec3 mapped = texture(uNormal, vUV).rgb * 2.0 - 1.0;
+        mapped.xy *= uNormalScale;
+        n = normalize(mat3(t, b, n) * mapped);
+    }
+    return n;
+}
+vec4 StyleAlbedoAlpha() {
+    vec4 result = uBaseColor;
+    if (uHasAlbedo == 1) {
+        vec4 texel = texture(uAlbedo, vUV);
+        result.rgb *= texel.rgb;
+        result.a *= texel.a;
+    }
+    return result;
+}
+vec3 StyleFog(vec3 color, vec3 worldPos) {
+    if (fogParams.x < 0.5) return color;
+    float dist = length(cameraPos.xyz - worldPos);
+    float t = clamp((dist - fogParams.y) / max(fogParams.z - fogParams.y, 1e-4), 0.0, 1.0);
+    return mix(color, fogColor.rgb, t);
+}
+float StyleShadow(vec3 worldPos, vec3 N, vec3 L) {
+    if (uUseShadow != 1) return 1.0;
+    float viewDepth = length(worldPos - cameraPos.xyz);
+    float layer = 3.0;
+    if (viewDepth < cascadeSplits.x) layer = 0.0;
+    else if (viewDepth < cascadeSplits.y) layer = 1.0;
+    else if (viewDepth < cascadeSplits.z) layer = 2.0;
+    vec4 lp = lightMat[int(layer)] * vec4(worldPos + N * 0.002, 1.0);
+    vec3 proj = lp.xyz / lp.w * 0.5 + 0.5;
+    if (proj.z > 1.0) return 1.0;
+    ivec3 sz = textureSize(uShadowMap, 0);
+    vec2 texel = 1.0 / vec2(sz.xy);
+    float bias = max(0.0035 * (1.0 - dot(N, L)), 0.0012);
+    float s = 0.0;
+    for (int x = -1; x <= 1; ++x)
+      for (int y = -1; y <= 1; ++y)
+        s += texture(uShadowMap, vec4(proj.xy + vec2(x, y) * texel * 1.5, layer, proj.z - bias));
+    return s / 9.0;
+}
+)GLSL";
+
+inline const std::string kGoochFragment = std::string(R"GLSL(#version 410 core
+in vec3 vWorldPos;
+in vec3 vNormal;
+in vec2 vUV;
+in vec3 vTangent;
+out vec4 FragColor;
+)GLSL") + kStyleFragmentCommon + R"GLSL(
+void main() {
+    vec4 surface = StyleAlbedoAlpha();
+    if (surface.a < uAlphaCutoff) discard;
+    vec3 albedo = surface.rgb;
+    vec3 N = StyleNormal();
+    vec3 V = normalize(cameraPos.xyz - vWorldPos);
+    vec3 L = normalize(-dirDirection.xyz);
+    float wrapped = clamp(dot(N, L) * 0.5 + 0.5, 0.0, 1.0);
+    vec3 cool = albedo * vec3(0.46, 0.64, 0.94);
+    vec3 warm = albedo * vec3(1.12, 0.98, 0.74);
+    vec3 color = mix(cool, warm, wrapped);
+    color *= ambientTint.rgb + dirColor.rgb * dirColor.w * 0.32;
+    color += ambientTint.rgb * albedo * 0.30;
+    float rim = pow(1.0 - max(dot(N, V), 0.0), 3.0);
+    color += rim * 0.12 * dirColor.rgb * dirColor.w * albedo;
+    color *= mix(0.70, 1.0, StyleShadow(vWorldPos, N, L));
+    for (int i = 0; i < pointCount.x; ++i) {
+        vec3 d = points[i].posRange.xyz - vWorldPos;
+        float dist = length(d);
+        float range = points[i].posRange.w;
+        vec3 pl = d / max(dist, 1e-4);
+        float atten = clamp(1.0 - dist / range, 0.0, 1.0);
+        atten *= atten;
+        float dWrapped = clamp(dot(N, pl) * 0.5 + 0.5, 0.0, 1.0);
+        color += albedo * points[i].colorIntensity.rgb * points[i].colorIntensity.w
+               * atten * dWrapped * 0.18;
+    }
+    FragColor = vec4(StyleFog(color, vWorldPos), surface.a);
+}
+)GLSL";
+
+inline const std::string kBlinnPhongFragment = std::string(R"GLSL(#version 410 core
+in vec3 vWorldPos;
+in vec3 vNormal;
+in vec2 vUV;
+in vec3 vTangent;
+out vec4 FragColor;
+)GLSL") + kStyleFragmentCommon + R"GLSL(
+void main() {
+    vec4 surface = StyleAlbedoAlpha();
+    if (surface.a < uAlphaCutoff) discard;
+    vec3 albedo = surface.rgb;
+    float metallic = uMetallic;
+    float roughness = uRoughness;
+    if (uHasMetalRough == 1) {
+        vec2 mr = texture(uMetalRough, vUV).gb;
+        metallic = mr.y;
+        roughness = mr.x;
+    }
+    roughness = clamp(roughness, 0.035, 1.0);
+    float ao = (uHasAo == 1) ? texture(uAo, vUV).r : 1.0;
+    float shininess = exp2(mix(10.0, 3.0, roughness));
+    vec3 specularTint = mix(vec3(0.04), albedo, metallic);
+    vec3 N = StyleNormal();
+    vec3 V = normalize(cameraPos.xyz - vWorldPos);
+    vec3 color = ambientTint.rgb * albedo * ao;
+
+    vec3 L = normalize(-dirDirection.xyz);
+    vec3 H = normalize(V + L);
+    float NoL = max(dot(N, L), 0.0);
+    float spec = pow(max(dot(N, H), 0.0), shininess) * NoL;
+    vec3 diffuse = albedo * (1.0 - metallic) * NoL;
+    float shadow = StyleShadow(vWorldPos, N, L);
+    color += (diffuse + specularTint * spec * 2.0)
+           * dirColor.rgb * dirColor.w * shadow;
+
+    for (int i = 0; i < pointCount.x; ++i) {
+        vec3 d = points[i].posRange.xyz - vWorldPos;
+        float dist = length(d);
+        float range = points[i].posRange.w;
+        vec3 pl = d / max(dist, 1e-4);
+        vec3 ph = normalize(V + pl);
+        float atten = clamp(1.0 - dist / range, 0.0, 1.0);
+        atten *= atten;
+        float pNoL = max(dot(N, pl), 0.0);
+        float pSpec = pow(max(dot(N, ph), 0.0), shininess) * pNoL;
+        color += (albedo * (1.0 - metallic) * pNoL + specularTint * pSpec)
+               * points[i].colorIntensity.rgb * points[i].colorIntensity.w * atten;
+    }
+    FragColor = vec4(StyleFog(color, vWorldPos), surface.a);
 }
 )GLSL";
 

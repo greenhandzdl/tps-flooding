@@ -5,6 +5,7 @@
 #include <optional>
 #include <string>
 
+#include "game/render/Shading.h"
 #include "game/app/GameHud.h"
 #include "game/app/Input.h"
 #include "game/character/Character.h"
@@ -30,6 +31,8 @@ struct GameOptions {
     bool water = true;
     bool bloom = true;
     bool scripted = false;
+    ShadingMode shading = ShadingMode::Pbr; // initial mode for every object
+    ShadingObject shadingObject = ShadingObject::Character;
 };
 
 class GameApp {
@@ -48,6 +51,7 @@ private:
     gldx::win::Window& window_;
     GameOptions options_;
     Input input_;
+    ShadingState shading_;
     bool valid_ = true;
 
     gldx::Renderer renderer_;

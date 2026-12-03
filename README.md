@@ -12,6 +12,7 @@
 - 深水自动游泳、浅水恢复陆地动作，角色和相机高度与场景一致。
 - 实例化植被与岩石、训练目标、天空与 IBL、HDR / Bloom / ACES、HUD。
 - PBR 水面：IOR Fresnel、GGX / Smith、环境反射、Beer–Lambert 吸收、水深和岸线效果。
+- 每对象独立的 PBR / Gooch / Blinn-Phong：三套 shader 启动时分别编译，切换时不重新编译。
 - PMX 异步解码、GPU 蒙皮、逐材质贴图；模型缺失时保留场景并显示占位角色。
 
 ## 操作
@@ -22,12 +23,16 @@
 | 鼠标移动 / 滚轮 | 调整视角 / 缩放 |
 | `Shift` / `Space` | 跑动 / 跳跃 |
 | 鼠标左键 | 攻击橙色训练目标 |
+| `Tab` | 循环选择要修改着色的对象 |
+| `1` / `2` / `3` | 当前对象使用 PBR / Gooch / Blinn-Phong |
 | `F` | 捕获或释放鼠标 |
 | `H` | 显示或隐藏 HUD |
 | `Esc` | 先释放鼠标，再次退出 |
 | `X` | 立即退出 |
 
 进入深水会自动切换到游泳，无需额外按键。
+
+着色选择包括 Terrain、Trees、Rocks、三个独立 Target、Character 和 Water。树木与岩石按实例化 draw batch 切换；角色和水面各自作为独立对象。切换某个对象不会覆盖其他对象的模式。
 
 ## 构建与运行
 
@@ -97,6 +102,7 @@ src/assets/models/aigei/Lamy_Idol_Mark2_1.0.pmx
 ```text
 src/main.cpp                 应用入口与 CLI
 src/game/app/               装配、输入、固定 120 Hz 仿真、HUD
+src/game/render/            逐对象着色状态、场景程序注入、实例化 shader
 src/game/world/             高度场、实例化场景、碰撞、训练目标、PBR 水面
 src/game/character/         MMD 命名适配、角色控制、动作状态机、GPU 蒙皮
 src/gldx/                   模板引擎（named module）
@@ -124,11 +130,25 @@ src/demo/                   模板保留的 28 个单功能 demo
 
 仿真使用固定 120 Hz 步长；冻结或显式截图运行时禁用普通交互输入。退出时 stderr 输出最终动作、位置、水深、碰撞和命中计数。
 
+### 着色对照
+
+```bash
+# 全部对象使用同一种路径，便于检查三个独立编译的 program
+./artifacts/GLFW_Template --shading gooch --quit-after 5
+./artifacts/GLFW_Template --shading blinn-phong --quit-after 5
+
+# 默认全部 PBR；t=0.5s 时仅把 Character 切为 Gooch，其余对象保持 PBR
+GLDX_PRESS_AT=0.5 GLDX_PRESS_KEY=8 ./artifacts/GLFW_Template \
+  --object character --shading pbr --off hud --freeze-at 2 \
+  --snapshot /tmp/character-gooch.png --snap-at 3
+```
+
+`--shading` 设置所有对象的初始模式，`--object` 只选择当前编辑对象。脚本注入 `7/8/9` 分别设置当前对象的模式，`10` 切换到下一个对象。
+
 ## 后续版本路线
 
-1. **逐对象着色**：分别为对象编译 PBR、Gooch 和 Blinn-Phong shader，支持独立切换与画面对照。
-2. **高级光照与延迟渲染**：加入 SSAO 等屏幕空间光照技术，并实现 deferred lighting。
-3. **抗锯齿增强**：在现有 4× MSAA 基础上评估更高采样 MSAA、TAA 等方案，降低几何、高光和时间序列走样。
+1. **高级光照与延迟渲染**：加入 SSAO 等屏幕空间光照技术，并实现 deferred lighting。
+2. **抗锯齿增强**：在现有 4× MSAA 基础上评估更高采样 MSAA、TAA 等方案，降低几何、高光和时间序列走样。
 
 路线图表示后续工作方向，不表示这些能力已经在当前版本全部实现。
 

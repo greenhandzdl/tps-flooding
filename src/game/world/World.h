@@ -1,5 +1,6 @@
 #pragma once
 
+#include <array>
 #include <cstdint>
 #include <memory>
 #include <optional>
@@ -7,6 +8,7 @@
 
 #include <glm/glm.hpp>
 
+#include "game/render/Shading.h"
 #include "game/world/Terrain.h"
 
 namespace game {
@@ -27,6 +29,8 @@ public:
     bool Build(std::uint32_t seed, const gldx::Texture2D& placeholder);
     void Update(float dt, double time);
     void DrawInstances(gldx::RenderFrame& frame) const;
+    void SetShadingState(const ShadingState& shading) noexcept { shading_ = &shading; }
+    void ApplyShading();
 
     [[nodiscard]] MoveResult ResolveMovement(glm::vec2 current, glm::vec2 delta, float radius) const;
     [[nodiscard]] bool Attack(const glm::vec3& origin, const glm::vec3& forward);
@@ -57,7 +61,8 @@ private:
     gldx::PbrMaterial terrainMaterial_;
     gldx::SceneNode* terrainNode_ = nullptr;
 
-    std::optional<gldx::ShaderProgram> instanceProgram_;
+    std::array<std::optional<gldx::ShaderProgram>, 3> instancePrograms_;
+    const ShadingState* shading_ = nullptr;
     gldx::InstancedMesh trees_;
     gldx::InstancedMesh rocks_;
     std::vector<Obstacle> obstacles_;

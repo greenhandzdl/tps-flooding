@@ -6,7 +6,7 @@
  * @brief The concrete frame stages, in execution order (plan "RenderPass").
  *
  *   ShadowPass      - depth-only render of casters into the cascade array
- *   GeometryPass    - linear HDR PBR scene (+ optional instanced field)
+ *   GeometryPass    - linear HDR scene; per-node PBR/Gooch/Blinn-Phong
  *   SkyboxPass      - optional: HDR env cube fills uncovered pixels (LEQUAL depth)
  *   VoxelOpaquePass - linear HDR chunked voxel terrain (opens the scene target)
  *   VoxelTransparentPass - back-to-front water, then world particles

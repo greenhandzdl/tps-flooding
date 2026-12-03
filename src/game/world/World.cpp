@@ -13,6 +13,7 @@
 
 import gldx;
 
+#include "game/render/SceneShaders.h"
 #include "game/world/World.h"
 
 namespace game {
@@ -83,18 +84,25 @@ bool World::Build(std::uint32_t seed, const gldx::Texture2D& placeholder) {
     terrainNode_->SetLocalBounds(glm::vec3(0.0f, 1.0f, 0.0f), 105.0f);
     terrainNode_->castsShadow = false;
 
-    auto instanceProgram = gldx::ShaderProgram::CreateFromSource(
-        gldx::shaders::kInstancedVertex, gldx::shaders::kInstancedFragment);
-    if (!instanceProgram) {
-        std::fprintf(stderr, "[game] instanced shader: %s\n", instanceProgram.error().c_str());
-        return false;
-    }
-    instanceProgram_.emplace(std::move(*instanceProgram));
-    instanceProgram_->Use();
-    instanceProgram_->SetBlockBinding("LightingBlock", gldx::LightBuffer::kBinding);
+    auto compile = [&](int index, const std::string& fragment, const char* label) {
+        auto program = gldx::ShaderProgram::CreateFromSource(gldx::shaders::kInstancedVertex, fragment);
+        if (!program) {
+            std::fprintf(stderr, "[game] instanced %s shader: %s\n", label, program.error().c_str());
+            return false;
+        }
+        instancePrograms_[static_cast<std::size_t>(index)].emplace(std::move(*program));
+        instancePrograms_[static_cast<std::size_t>(index)]->Use();
+        instancePrograms_[static_cast<std::size_t>(index)]->SetBlockBinding(
+            "LightingBlock", gldx::LightBuffer::kBinding);
+        return true;
+    };
+    if (!compile(0, shaders::kInstancePbrFragment, "PBR")
+        || !compile(1, shaders::kInstanceGoochFragment, "Gooch")
+        || !compile(2, gldx::shaders::kInstancedFragment, "Blinn-Phong")) return false;
 
     BuildVegetation(seed);
     BuildTargets();
+    ApplyShading();
     scene_.Update();
     std::fprintf(stderr, "[game] terrain: %d x %d cells, height %.2f .. %.2f m; %zu trees, %zu rocks\n",
                  Terrain::kCells, Terrain::kCells, terrain_.MinHeight(), terrain_.MaxHeight(),
@@ -162,6 +170,17 @@ void World::BuildTargets() {
         target.node->local().scale = glm::vec3(0.46f);
         obstacles_.push_back({place, 0.52f});
         targets_.push_back(std::move(target));
+    }
+}
+
+void World::ApplyShading() {
+    if (!shading_) return;
+    if (terrainNode_) terrainNode_->shading = ModeFor(*shading_, ShadingObject::Terrain);
+    // The CLI exposes exactly three independently selectable training targets.
+    for (std::size_t i = 0; i < targets_.size() && i < 3; ++i) {
+        const auto object = static_cast<ShadingObject>(
+            static_cast<int>(ShadingObject::Target0) + static_cast<int>(i));
+        targets_[i].node->shading = ModeFor(*shading_, object);
     }
 }
 
@@ -236,16 +255,23 @@ bool World::Attack(const glm::vec3& origin, const glm::vec3& forward) {
 
 void World::DrawInstances(gldx::RenderFrame& frame) const {
     gldx::RenderContext::AssertRenderThread("World::DrawInstances");
-    if (!instanceProgram_) return;
     glEnable(GL_DEPTH_TEST);
     glDepthMask(GL_TRUE);
     glDisable(GL_BLEND);
     glEnable(GL_CULL_FACE);
-    instanceProgram_->Use();
-    instanceProgram_->Set("uViewProj", frame.viewProj);
     if (frame.lights) frame.lights->Bind();
-    if (trees_.valid()) trees_.Draw();
-    if (rocks_.valid()) rocks_.Draw();
+
+    auto draw = [&](const gldx::InstancedMesh& mesh, ShadingObject object) {
+        if (!mesh.valid()) return;
+        const int index = shading_ ? ShadingIndex(ModeFor(*shading_, object)) : 0;
+        auto& slot = instancePrograms_[static_cast<std::size_t>(index)];
+        if (!slot) return;
+        slot->Use();
+        slot->Set("uViewProj", frame.viewProj);
+        mesh.Draw();
+    };
+    draw(trees_, ShadingObject::Trees);
+    draw(rocks_, ShadingObject::Rocks);
 }
 
 } // namespace game
