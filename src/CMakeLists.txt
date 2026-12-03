@@ -35,7 +35,7 @@ target_link_libraries(${TARGET_NAME} PRIVATE gldxwin gldxcli gldx)
 
 set_target_properties(${TARGET_NAME} PROPERTIES
     OUTPUT_NAME ${TARGET_NAME}
-    RUNTIME_OUTPUT_DIRECTORY ${CMAKE_SOURCE_DIR}/output)
+    RUNTIME_OUTPUT_DIRECTORY ${CMAKE_RUNTIME_OUTPUT_DIRECTORY})
 
 # MSVC: /bigobj for the same reason every demo target carries it (see
 # src/demo/CMakeLists.txt) - this TU imports three modules. It is NOT a C1605 /
@@ -46,4 +46,6 @@ if(CMAKE_CXX_COMPILER_ID MATCHES "MSVC")
     target_compile_options(${TARGET_NAME} PRIVATE /bigobj)
 endif()
 
-add_subdirectory(demo)
+if(GLDX_BUILD_DEMOS)
+    add_subdirectory(demo)
+endif()

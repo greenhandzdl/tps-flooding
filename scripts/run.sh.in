@@ -4,8 +4,8 @@
 #        e.g. ./scripts/run.sh pbr_showcase
 #             ./scripts/run.sh voxel_terrain
 #             ./scripts/run.sh pbr_lighting --quit-after 3
-# Each demo under src/demo/<name>/ is built to output/<name>; the bare
-# hello-triangle lives in @TARGET_NAME@ (from src/main.cpp).
+# Each demo under src/demo/<name> is built to @OUTPUT_DIR_NAME@/<name>;
+# the Island Roam application is @TARGET_NAME@ (from src/main.cpp).
 
 set -e
 

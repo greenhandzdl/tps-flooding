@@ -68,8 +68,18 @@ set(CMAKE_CXX_EXTENSIONS OFF)
 # C++20 named modules: with CMake >= 3.28 + a recent toolchain the import-graph
 # scanner is wired up automatically for FILE_SET CXX_MODULES sources.
 
-# All runtime artifacts land in <src>/output (single-config friendly, used by CI).
-set(CMAKE_RUNTIME_OUTPUT_DIRECTORY ${CMAKE_SOURCE_DIR}/output)
+# Runtime artifacts share one configurable directory. Keep this a name rather
+# than an absolute path so the generated helper scripts resolve the same location.
+set(GLDX_OUTPUT_DIR_NAME "artifacts" CACHE STRING
+    "Runtime output directory name, relative to the source directory")
+if(GLDX_OUTPUT_DIR_NAME STREQUAL "" OR GLDX_OUTPUT_DIR_NAME MATCHES "/" OR
+   GLDX_OUTPUT_DIR_NAME MATCHES "\\\\")
+    message(FATAL_ERROR "GLDX_OUTPUT_DIR_NAME must be a single, non-empty directory name")
+endif()
+set(CMAKE_RUNTIME_OUTPUT_DIRECTORY ${CMAKE_SOURCE_DIR}/${GLDX_OUTPUT_DIR_NAME})
+
+# The template demos remain available, but game-only builds can skip all 28 of them.
+option(GLDX_BUILD_DEMOS "Build the template feature demos" ON)
 
 # Primary executable name, kept stable so the CI artifact GLFW_Template-<platform>
 # is unaffected. Consumed by src/CMakeLists.txt.
@@ -105,7 +115,7 @@ add_subdirectory(src)   # gldx, gldxwin, gldxcli, GLFW_Template, demo/*
 # Generate helper scripts from templates
 # ============================================================================
 set(BUILD_DIR_NAME "build")
-set(OUTPUT_DIR_NAME "output")
+set(OUTPUT_DIR_NAME "${GLDX_OUTPUT_DIR_NAME}")
 
 foreach(script build clean run)
     configure_file(
@@ -117,11 +127,11 @@ foreach(script build clean run)
     endif()
 endforeach()
 
-# Remove every generated artifact (build tree, output, generated scripts).
+# Remove every generated artifact (build tree, runtime output, generated scripts).
 add_custom_target(clean-project
-    COMMENT "Cleaning build/, output/ and generated scripts..."
+    COMMENT "Cleaning build/, runtime output and generated scripts..."
     COMMAND ${CMAKE_COMMAND} -E remove_directory ${CMAKE_SOURCE_DIR}/build
-    COMMAND ${CMAKE_COMMAND} -E remove_directory ${CMAKE_SOURCE_DIR}/output
+    COMMAND ${CMAKE_COMMAND} -E remove_directory ${CMAKE_RUNTIME_OUTPUT_DIRECTORY}
     COMMAND ${CMAKE_COMMAND} -E remove -f
         ${CMAKE_SOURCE_DIR}/scripts/build.sh
         ${CMAKE_SOURCE_DIR}/scripts/clean.sh
@@ -141,5 +151,6 @@ message(STATUS "  GLM         : ${GLM_INCLUDE_DIR}")
 message(STATUS "  STB         : submodule")
 message(STATUS "  Assimp      : ${ASSIMP_SOURCE}")
 message(STATUS "  FreeType    : ${FREETYPE_SOURCE}")
-message(STATUS "  Output      : ${CMAKE_SOURCE_DIR}/output")
+message(STATUS "  Demos       : ${GLDX_BUILD_DEMOS}")
+message(STATUS "  Output      : ${CMAKE_RUNTIME_OUTPUT_DIRECTORY}")
 message(STATUS "")

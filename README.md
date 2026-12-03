@@ -1,13 +1,15 @@
 # Island Roam · tps-flooding
 
-基于 [`glad-cmake-configure`](https://github.com/greenhandzdl/glad-cmake-configure) 模板项目的**使用 fork**。仓库保留模板的 `gldx` 引擎和 28 个单功能 demo，并将根目标 `GLFW_Template` 改造成可实际游玩的第三人称海岛漫游场景。
+基于 [`glad-cmake-configure`](https://github.com/greenhandzdl/glad-cmake-configure) 模板项目的**使用 fork（use fork）**。仓库保留模板的 `gldx` 引擎、窗口/CLI 库和 28 个单功能 demo，同时将根目标 `GLFW_Template` 改造成可游玩的第三人称海岛漫游应用。
+
+> `GLFW_Template` 只是为兼容模板构建与发布流程而保留的目标名；实际应用名为 **Island Roam**。
 
 ## 当前实现
 
-- WASD 移动、鼠标视角、滚轮缩放、Shift 跑动、Space 跳跃。
-- 左键挥砍与训练目标命中反馈；idle / walk / run / attack / jump / swim 和碰撞反应。
+- 第三人称相机：WASD 移动、鼠标视角、滚轮缩放、Shift 跑动、Space 跳跃。
+- 左键挥砍与训练目标命中反馈；idle / walk / run / attack / jump / swim 动作及碰撞反应。
 - 统一高度场：地形网格、角色落地、相机防穿地、陡坡与障碍物碰撞共享同一数据源。
-- 深水自动游泳、浅水恢复陆地动作；角色和相机高度均与场景一致。
+- 深水自动游泳、浅水恢复陆地动作，角色和相机高度与场景一致。
 - 实例化植被与岩石、训练目标、天空与 IBL、HDR / Bloom / ACES、HUD。
 - PBR 水面：IOR Fresnel、GGX / Smith、环境反射、Beer–Lambert 吸收、水深和岸线效果。
 - PMX 异步解码、GPU 蒙皮、逐材质贴图；模型缺失时保留场景并显示占位角色。
@@ -36,25 +38,43 @@
 - macOS 必须使用 Homebrew LLVM，不能使用缺少 `clang-scan-deps` 的 AppleClang。
 - 完整依赖和平台安装说明见[模板入门文档](doc/user/1-getting-started.md)。
 
+### 只构建海岛应用
+
+macOS 使用仓库 preset：
+
 ```bash
 git clone --recursive https://github.com/greenhandzdl/tps-flooding.git
 cd tps-flooding
-
-# macOS：使用仓库内钉住 Homebrew LLVM 的 preset
-cmake --preset Release
+cmake --preset Release -DGLDX_BUILD_DEMOS=OFF
 cmake --build --preset Release --target GLFW_Template
-
-./output/GLFW_Template
+./artifacts/GLFW_Template
 ```
 
 其他平台可使用通用形式：
 
 ```bash
-cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release
+cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release -DGLDX_BUILD_DEMOS=OFF
 cmake --build build --target GLFW_Template
+./artifacts/GLFW_Template
 ```
 
-直接构建全部引擎 demo 时省略 `--target GLFW_Template` 即可。
+### CMake 选项
+
+| 变量 | 默认值 | 用途 |
+| --- | --- | --- |
+| `GLDX_BUILD_DEMOS` | `ON` | 是否构建模板保留的 28 个 demo；设为 `OFF` 可显著缩短游戏构建 |
+| `GLDX_OUTPUT_DIR_NAME` | `artifacts` | 可执行文件和默认模型缓存的输出目录名；仅接受单级目录名 |
+| `GLDX_ENABLE_ASSIMP` | `ON` | 是否启用 Assimp 模型导入 |
+| `GLDX_ENABLE_FREETYPE` | `ON` | 是否使用 FreeType；关闭后回退到 stb_truetype |
+
+例如，构建全部 demo 或将产物改到 `dist/`：
+
+```bash
+cmake -S . -B build -G Ninja -DGLDX_BUILD_DEMOS=ON
+cmake -S . -B build-dist -G Ninja -DGLDX_BUILD_DEMOS=OFF -DGLDX_OUTPUT_DIR_NAME=dist
+```
+
+配置阶段生成的 `scripts/build.sh`、`scripts/run.sh` 和 `scripts/clean.sh` 会使用同一输出目录。
 
 ## 模型资源
 
@@ -67,7 +87,7 @@ src/assets/models/aigei/Lamy_Idol_Mark2_1.0.pmx
 模型目录按仓库规则不入 Git，因此 fresh clone 需要自行投放资产，或显式指定：
 
 ```bash
-./output/GLFW_Template --model /path/to/character.pmx
+./artifacts/GLFW_Template --model /path/to/character.pmx
 ```
 
 缺模不会阻止程序运行。第三方模型的来源见[资源说明](src/assets/models/aigei/README.md)，其使用权和许可条件独立于本仓库代码，不随仓库许可证重新授权。
@@ -91,21 +111,29 @@ src/demo/                   模板保留的 28 个单功能 demo
 
 ```bash
 # 构建后冒烟
-./output/GLFW_Template --quit-after 5
+./artifacts/GLFW_Template --quit-after 5
 
 # 默认场景冻结截图
-./output/GLFW_Template --off hud --freeze-at 2 \
+./artifacts/GLFW_Template --off hud --freeze-at 2 \
   --snapshot /tmp/island.png --snap-at 3
 
 # 深水游泳
-./output/GLFW_Template --action swim --pos-x 48 --pos-z 48 \
+./artifacts/GLFW_Template --action swim --pos-x 48 --pos-z 48 \
   --off hud,bloom --freeze-at 2 --snapshot /tmp/swim.png --snap-at 3
 ```
 
 仿真使用固定 120 Hz 步长；冻结或显式截图运行时禁用普通交互输入。退出时 stderr 输出最终动作、位置、水深、碰撞和命中计数。
 
+## 后续版本路线
+
+1. **逐对象着色**：分别为对象编译 PBR、Gooch 和 Blinn-Phong shader，支持独立切换与画面对照。
+2. **高级光照与延迟渲染**：加入 SSAO 等屏幕空间光照技术，并实现 deferred lighting。
+3. **抗锯齿增强**：在现有 4× MSAA 基础上评估更高采样 MSAA、TAA 等方案，降低几何、高光和时间序列走样。
+
+路线图表示后续工作方向，不表示这些能力已经在当前版本全部实现。
+
 ## 与模板的关系
 
-本仓库的应用代码集中在 `src/main.cpp` 和 `src/game/`，模板引擎、窗口库、CLI 和单功能 demo 继续作为独立基础使用。模板当前基线为 [`v1.9.0`](https://github.com/greenhandzdl/glad-cmake-configure/releases/tag/v1.9.0)，引擎设计与线程约束见[开发者文档](doc/developer/README.md)。
+应用代码集中在 `src/main.cpp` 和 `src/game/`；模板引擎、窗口库、CLI 和单功能 demo 继续作为独立基础使用。模板基线为 [`v1.9.0`](https://github.com/greenhandzdl/glad-cmake-configure/releases/tag/v1.9.0)，引擎设计与线程约束见[开发者文档](doc/developer/README.md)。
 
 代码许可证见[LICENSE](LICENSE)。
