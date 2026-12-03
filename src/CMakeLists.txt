@@ -14,18 +14,22 @@ add_subdirectory(gldxcli)
 # dependencies are carried transitively by the GLFW and GLAD targets, which the
 # gldx library links PUBLIC. Each executable is a sole consumer of the imports.
 #
-#   GLFW_Template  the minimum-pipeline hello-triangle (main.cpp), drawn through
-#                  the high-level gldx::Mesh: imports the three libraries and
-#                  asks for no optional subsystem. The hand-assembled
-#                  VertexArray/GLBuffer variant lives in demo/hello_triangle.
+#   GLFW_Template  the third-person Island Roam application (main.cpp + game/).
+#                  The original hand-assembled hello-triangle remains available
+#                  in demo/hello_triangle.
 #   demo/*         the feature demos, one executable each, collected by the
 #                  nested add_subdirectory (see demo/CMakeLists.txt).
 #
 # The primary target keeps its historic name so the CI artifact
 # GLFW_Template-<platform> is unaffected. It is defined here rather than under
-# demo/ so the "what does the engine need to draw anything at all" answer stays
-# with the sources. TARGET_NAME is set in the root CMakeLists.
-add_executable(${TARGET_NAME} main.cpp)
+# demo/ so the application entry stays with the sources. TARGET_NAME is set in
+# the root CMakeLists.
+file(GLOB_RECURSE GAME_SOURCES CONFIGURE_DEPENDS
+     ${CMAKE_CURRENT_SOURCE_DIR}/game/*.cpp)
+
+add_executable(${TARGET_NAME} main.cpp ${GAME_SOURCES})
+
+target_include_directories(${TARGET_NAME} PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
 
 target_link_libraries(${TARGET_NAME} PRIVATE gldxwin gldxcli gldx)
 
