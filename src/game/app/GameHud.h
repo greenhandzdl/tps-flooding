@@ -18,6 +18,10 @@ struct Telemetry {
     float waterDepth = 0.0f;
     double time = 0.0;
     double fps = 0.0;
+    std::string pipeline = "hybrid";
+    int msaa = 1;
+    bool ssao = true;
+    bool fxaa = true;
     int collisions = 0;
     int hits = 0;
     bool grounded = true;

@@ -159,8 +159,11 @@ void main() {
     vec3 L = normalize(-uSunDir);
     float d = clamp(dot(N, L) * 0.5 + 0.5, 0.0, 1.0);
     vec3 color = albedo * mix(vec3(0.58, 0.74, 1.08), vec3(1.16, 1.02, 0.78), d);
+    // Preserve the Gooch colour ramp without turning its shadow side into an
+    // unlit surface. The rim uses roughly the PBR sky-rim's energy, not sun*0.14.
+    color *= mix(0.22, 1.0, max(dot(N, L), 0.0));
     float rim = pow(1.0 - max(dot(N, V), 0.0), 3.0);
-    color += rim * 0.14 * uSunColor * uSunIntensity * albedo;
+    color += rim * 0.024 * uSunColor * uSunIntensity * albedo;
     if (uFogEnd > uFogStart && uFogStart > 0.0) {
         float f = clamp((length(uCamPos - vWorldPos) - uFogStart) / (uFogEnd - uFogStart), 0.0, 1.0);
         color = mix(color, uFogColor, f);
@@ -229,7 +232,8 @@ void main() {
     float NoL = max(dot(N, L), 0.0);
     float spec = pow(max(dot(N, H), 0.0), shininess) * NoL;
     vec3 specularTint = mix(vec3(0.04), albedo, metallic);
-    vec3 direct = albedo * (1.0 - metallic) * NoL + specularTint * spec * 1.5;
+    vec3 direct = albedo * (1.0 - metallic) * NoL / 3.14159265359
+                + specularTint * spec * 0.35;
     vec3 color = albedo * mix(uBounceColor, uSkyColor, N.y * 0.5 + 0.5)
                + direct * uSunColor * uSunIntensity;
     if (uFogEnd > uFogStart && uFogStart > 0.0) {

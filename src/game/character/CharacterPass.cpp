@@ -56,7 +56,7 @@ void CharacterPass::Execute(gldx::RenderFrame& frame) {
     auto& program = *programs_[ShadingIndex(ModeFor(shading_, ShadingObject::Character))];
 
     glEnable(GL_DEPTH_TEST);
-    glDepthFunc(GL_LESS);
+    glDepthFunc(hybrid_ ? GL_LEQUAL : GL_LESS);
     glDepthMask(GL_TRUE);
     glEnable(GL_CULL_FACE);
     glCullFace(GL_BACK);

@@ -36,7 +36,7 @@ namespace gldx {
 
 /**
  * 缓存文件默认落在 `<GLDX_OUTPUT_DIR_NAME>/.modelcache/`（默认
- * `artifacts/.modelcache/`）。
+ * `output/.modelcache/`）。
  *
  * 用输出目录而不是源目录：那里已经被 gitignore，而且构建目录可以整体删掉。
  */

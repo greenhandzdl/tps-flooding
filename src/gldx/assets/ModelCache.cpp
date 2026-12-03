@@ -77,7 +77,7 @@ bool ReadVec(std::ifstream& in, std::vector<T>& v) {
 std::string CacheDirFor(const ModelCacheOptions& options) {
     if (!options.directory.empty()) return options.directory;
 #ifndef GLDX_RUNTIME_OUTPUT_NAME
-#define GLDX_RUNTIME_OUTPUT_NAME "artifacts"
+#define GLDX_RUNTIME_OUTPUT_NAME "output"
 #endif
     return (std::filesystem::path(GLDX_RUNTIME_OUTPUT_NAME) / ".modelcache").string();
 }

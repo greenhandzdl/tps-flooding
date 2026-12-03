@@ -23,6 +23,7 @@ public:
 
     bool showHud = true;
     std::function<void(ShadingMode)> onShadingMode;
+    std::function<void(ShadingMode)> onShadingAll;
     std::function<void()> onNextObject;
 
 private:
@@ -37,6 +38,7 @@ private:
     bool jumpPressed_ = false;
     int scriptedMove_ = 0;
     bool scriptedRun_ = false;
+    bool scriptedCrouch_ = false;
     double pressAt_ = -1.0;
     int pressKey_ = -1;
     bool pressDone_ = false;

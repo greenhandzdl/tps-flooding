@@ -3,6 +3,7 @@
 #include <algorithm>
 #include <cmath>
 #include <cstdio>
+#include <cstdlib>
 #include <future>
 #include <limits>
 #include <utility>
@@ -156,6 +157,15 @@ bool Character::WaitAndUpload() {
         skeleton, rig_, model_.restWorld(), walkTune, cycleMetres / 2.2f);
     run_ = std::make_unique<gldx::ProceduralRun>(
         skeleton, rig_, model_.restWorld(), gldx::RunTuning{}, 0.72f);
+    gldx::WalkTuning crouchTune = walkTune;
+    crouchTune.crouch = 1.0f;
+    crouchTune.hipSwing = walkTune.hipSwing * 0.60f;
+    crouchTune.baseHipSwing = walkTune.hipSwing;
+    crouch_ = std::make_unique<gldx::ProceduralCrouch>(
+        skeleton, rig_, model_.restWorld(), gldx::CrouchTuning{}, crouchTune);
+    crouchWalk_ = std::make_unique<gldx::ProceduralWalk>(
+        skeleton, rig_, model_.restWorld(), crouchTune,
+        cycleMetres * crouchTune.strideScale() / 1.15f);
     attack_ = std::make_unique<gldx::ProceduralAttack>(
         skeleton, rig_, model_.restWorld(), gldx::AttackTuning{});
     jump_ = std::make_unique<gldx::ProceduralJump>(
@@ -181,6 +191,7 @@ bool Character::WaitAndUpload() {
 const char* Character::actionName() const noexcept {
     if (!ready_) return "loading";
     const auto* current = machine_.Current();
+    if (current == crouchWalk_.get()) return "crouchwalk";
     return current ? current->name() : "idle";
 }
 
@@ -219,6 +230,8 @@ void Character::ForceAction(std::string_view action) {
     if (action == "jump") { RequestJump(); return; }
     if (action == "walk") { debugAction_ = DebugAction::Walk; swimming_ = false; }
     else if (action == "run") { debugAction_ = DebugAction::Run; swimming_ = false; }
+    else if (action == "crouch") { debugAction_ = DebugAction::Crouch; swimming_ = false; }
+    else if (action == "crouchwalk") { debugAction_ = DebugAction::CrouchWalk; swimming_ = false; }
     else if (action == "swim") debugAction_ = DebugAction::Swim;
     else { debugAction_ = DebugAction::Idle; swimming_ = false; }
     SelectAction({});
@@ -241,8 +254,15 @@ void Character::SelectAction(const CharacterIntent& intent) {
     else if (machine_.Current() == jump_.get() && !grounded_) return;
     else if (debugAction_ == DebugAction::Walk) desired = walk_.get();
     else if (debugAction_ == DebugAction::Run) desired = run_.get();
+    else if (debugAction_ == DebugAction::Crouch) desired = crouch_.get();
+    else if (debugAction_ == DebugAction::CrouchWalk) desired = crouchWalk_.get();
     else if (debugAction_ == DebugAction::Idle) desired = idle_.get();
-    else if (glm::length(intent.move) > 0.05f) {
+    else if (intent.crouch) {
+        if (glm::length(intent.move) > 0.05f) desired = crouchWalk_.get();
+        else desired = crouch_.get();
+    } else if (glm::length(intent.move) > 0.05f) {
+        // Only ordinary grounded locomotion maps Shift to the run pose. Every
+        // other state keeps its own action and uses Shift as a rate multiplier.
         if (intent.run) desired = run_.get();
         else desired = walk_.get();
     }
@@ -253,8 +273,7 @@ void Character::SelectAction(const CharacterIntent& intent) {
 
 void Character::UpdateLocomotion(World& world, const CharacterIntent& intent,
                                  float dt, double time) {
-    const auto& terrain = world.terrain();
-    groundHeight_ = terrain.HeightAt(position_.x, position_.z);
+    groundHeight_ = world.GroundHeightAt(position_.x, position_.z, position_.y);
     waterDepth_ = Terrain::kWaterLevel - groundHeight_;
 
     if (debugAction_ == DebugAction::Swim) swimming_ = true;
@@ -273,13 +292,20 @@ void Character::UpdateLocomotion(World& world, const CharacterIntent& intent,
     glm::vec3 move = debugAction_ == DebugAction::None ? intent.move : glm::vec3(0.0f);
     move.y = 0.0f;
     if (glm::length(move) > 1.0f) move = glm::normalize(move);
-    float speed = swimming_ ? 1.55f : (intent.run ? 4.8f : 2.2f);
+    const bool crouching = intent.crouch && !swimming_;
+    const bool ordinaryGroundMove = debugAction_ == DebugAction::None && grounded_ && !swimming_
+        && !intent.crouch && !IsOneShot() && glm::length(move) > 0.05f;
+    const float baseSpeed = ordinaryGroundMove && intent.run ? 4.8f : 2.2f;
+    float speed = swimming_ ? 1.55f : (crouching ? 1.15f : baseSpeed);
     if (machine_.Current() == attack_.get() && !machine_.Finished()) speed *= 0.38f;
     if (machine_.Current() == bump_.get() && !machine_.Finished()) speed = 0.0f;
 
+    // Horizontal movement, jump physics and animation all consume the same
+    // scaled character time; Shift cannot desynchronise their action boundaries.
+    const float actionDt = dt * AnimationRate(intent);
     const glm::vec2 current(position_.x, position_.z);
-    const glm::vec2 delta(move.x * speed * dt, move.z * speed * dt);
-    const MoveResult moved = world.ResolveMovement(current, delta, 0.34f);
+    const glm::vec2 delta(move.x * speed * actionDt, move.z * speed * actionDt);
+    const MoveResult moved = world.ResolveMovement(current, delta, 0.34f, position_.y, grounded_);
     position_.x = moved.position.x;
     position_.z = moved.position.y;
 
@@ -292,24 +318,29 @@ void Character::UpdateLocomotion(World& world, const CharacterIntent& intent,
 
     if (glm::length(move) > 0.05f && machine_.Current() != attack_.get()) {
         const float desiredYaw = std::atan2(move.x, move.z);
-        yaw_ += AngleDelta(yaw_, desiredYaw) * std::min(1.0f, dt * 12.0f);
+        yaw_ += AngleDelta(yaw_, desiredYaw) * std::min(1.0f, actionDt * 12.0f);
     }
     forward_ = glm::vec3(std::sin(yaw_), 0.0f, std::cos(yaw_));
 
-    groundHeight_ = terrain.HeightAt(position_.x, position_.z);
+    groundHeight_ = world.GroundHeightAt(position_.x, position_.z, position_.y);
     waterDepth_ = Terrain::kWaterLevel - groundHeight_;
     if (swimming_) {
         position_.y = Water::SurfaceHeight(position_.x, position_.z, time);
         grounded_ = false;
         verticalVelocity_ = 0.0f;
     } else if (grounded_) {
-        position_.y = groundHeight_;
-        verticalVelocity_ = 0.0f;
+        if (position_.y - groundHeight_ > 0.30f) {
+            grounded_ = false; // walked off a rock edge; fall instead of snapping down
+            verticalVelocity_ = 0.0f;
+        } else {
+            position_.y = groundHeight_;
+            verticalVelocity_ = 0.0f;
+        }
     } else {
         const float airSeconds = jump_->tuning().airSeconds;
         const float gravity = 8.0f * jump_->tuning().apexHeight / (airSeconds * airSeconds);
-        verticalVelocity_ -= gravity * dt;
-        position_.y += verticalVelocity_ * dt;
+        verticalVelocity_ -= gravity * actionDt;
+        position_.y += verticalVelocity_ * actionDt;
         if (position_.y <= groundHeight_ && verticalVelocity_ <= 0.0f) {
             position_.y = groundHeight_;
             grounded_ = true;
@@ -318,8 +349,17 @@ void Character::UpdateLocomotion(World& world, const CharacterIntent& intent,
     }
 }
 
-void Character::UpdateAnimation(const CharacterIntent&, float dt) {
-    machine_.Update(dt);
+float Character::AnimationRate(const CharacterIntent& intent) const noexcept {
+    if (!intent.run) return 1.0f;
+    const bool ordinaryGroundMove = debugAction_ == DebugAction::None && grounded_ && !swimming_
+        && !intent.crouch && !IsOneShot() && glm::length(intent.move) > 0.05f;
+    // Only this branch becomes Run. Its 4.8 m/s and run cadence already include
+    // Shift; applying another multiplier here would accelerate it twice.
+    return ordinaryGroundMove ? 1.0f : 1.65f;
+}
+
+void Character::UpdateAnimation(const CharacterIntent& intent, float dt) {
+    machine_.Update(dt * AnimationRate(intent));
 
     if (machine_.Current() == jump_.get() && !jumpLaunched_
         && !jump_->GroundedAt(machine_.CurrentTime())) {
@@ -348,14 +388,39 @@ void Character::UpdateAnimation(const CharacterIntent&, float dt) {
         lift = (1.0f - airborne) * lift
              + airborne * (restLift_ + run_->airborneRiseAt(t));
     } else if (current == swim_.get()) {
-        lift = restLift_ + swim_->waterRise();
+        // The character origin tracks the water surface. Solve the additional
+        // vertical lift from the actual prone pose so the hips/chest midpoint
+        // sits 5 cm below it, rather than inheriting a standing-height offset.
+        model_.skeleton().ComputeWorld(localPose_, model_.Mat4(), swimWorld_);
+        if (rig_.hips >= 0 && rig_.chest >= 0) {
+            const float hipsY = swimWorld_[static_cast<std::size_t>(rig_.hips)][3].y;
+            const float chestY = swimWorld_[static_cast<std::size_t>(rig_.chest)][3].y;
+            constexpr float kTorsoDepth = -0.05f;
+            lift = kTorsoDepth - 0.5f * (hipsY + chestY);
+        } else {
+            lift = restLift_ + swim_->waterRise();
+        }
+    }
+    if (current == swim_.get() && std::getenv("GLDX_SWIM_TRACE")) {
+        static int swimFrame = 0;
+        if (swimFrame++ % 120 == 0) {
+            std::vector<glm::mat4> world;
+            model_.skeleton().ComputeWorld(localPose_, model_.Mat4(), world);
+            auto height = [&](int bone) {
+                return bone >= 0 ? world[static_cast<std::size_t>(bone)][3].y + lift : -999.0f;
+            };
+            std::fprintf(stderr,
+                "[swimtrace] surface=%.3f lift=%.3f restLift=%.3f waterRise=%.3f hips=%.3f chest=%.3f head=%.3f\n",
+                position_.y, lift, restLift_, swim_->waterRise(), height(rig_.hips),
+                height(rig_.chest), height(rig_.head));
+        }
     }
     gldx::GroundContact::ApplyLift(model_.palette(), lift);
 }
 
 void Character::Update(World& world, const CharacterIntent& intent, float dt, double time) {
     if (!ready_) {
-        groundHeight_ = world.terrain().HeightAt(position_.x, position_.z);
+        groundHeight_ = world.GroundHeightAt(position_.x, position_.z, position_.y);
         waterDepth_ = Terrain::kWaterLevel - groundHeight_;
         position_.y = groundHeight_;
         return;

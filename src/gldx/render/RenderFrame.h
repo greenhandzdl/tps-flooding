@@ -112,7 +112,14 @@ struct RenderFrame {
     } overlay;
 
     // --- frame scalars / toggles ------------------------------------------
+    int msaaSamples = 4;     // forward scene target: 1, 2 or 4 samples
+    bool useFxaa = false;    // post-gamma edge AA; HUD is drawn afterwards
     bool useBloom = false;   // bloom rides on `post`; no separate record needed
+    // Existing demos keep the historical showcase defaults; applications can
+    // use a restrained HDR bloom instead of the pass overwriting their choice.
+    float bloomStrength = 2.0f;
+    float bloomThreshold = 0.35f;
+    int bloomIterations = 6;
     bool ortho    = false;   // projection mode: false=perspective, true=ortho
 
     int fbWidth  = 0;

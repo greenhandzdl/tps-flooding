@@ -17,7 +17,7 @@ namespace {
 // so no HDR/MSAA/bloom chain has to exist just to put pixels on screen.
 void BeginSceneTarget(RenderFrame& f) {
     if (f.post) {
-        f.post->Resize(f.fbWidth, f.fbHeight, 4);
+        f.post->Resize(f.fbWidth, f.fbHeight, f.msaaSamples);
         f.post->BeginScene();
         return;
     }
@@ -325,23 +325,18 @@ void PostProcessPass::Execute(RenderFrame& f) {
     RenderContext::AssertRenderThread("PostProcessPass::Execute");
     if (!f.post) return;   // no HDR target: nothing to composite from
     f.post->EndScene();
+    f.post->SetBloomThreshold(f.bloomThreshold);
+    f.post->SetBloomIterations(f.bloomIterations);
     if (f.useBloom) {
-        // The PBR spheres are lit to roughly 0.2-0.9 linear-HDR (their bright
-        // tops mirror the ~0.78 sky; the sun glint is a 1-2px spot that is not
-        // reliably camera-facing), so the old 1.0 cut-off keyed the bright pass
-        // on almost nothing and the materials never changed when bloom toggled.
-        // A 0.35 cut-off sits inside the objects' lit band, and the bloom buffer
-        // is half-resolution with a wide 6-iteration blur (see PostProcessChain)
-        // so each key glint spreads into a readable halo rather than a few dead
-        // pixels. The dark floor and shadow side stay below the cut-off.
-        f.post->SetBloomThreshold(0.35f);
-        f.post->SetBloomIterations(6);
+        // Bright-pass extraction and blur run only when requested. Strength and
+        // threshold belong to the application/frame, not to this orchestrator.
         f.post->RenderBloom();
-        f.post->SetBloomStrength(2.0f);
+        f.post->SetBloomStrength(f.bloomStrength);
     } else {
         f.post->SetBloomStrength(0.0f);
     }
-    f.post->Composite();
+    f.post->CompositeToLdr();
+    f.post->Present(f.useFxaa);
 }
 
 void DebugHudPass::Execute(RenderFrame& f) {

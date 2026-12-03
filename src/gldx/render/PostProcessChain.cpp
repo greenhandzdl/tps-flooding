@@ -24,18 +24,35 @@ bool PostProcessChain::Init() {
     if (!compile(bright_,     shaders::kBrightPassFragment, "bright"))    return false;
     if (!compile(blur_,       shaders::kBlurFragment,       "blur"))      return false;
     if (!compile(composite_,  shaders::kCompositeFragment,  "composite")) return false;
+    if (!compile(fxaa_,       shaders::kFxaaFragment,       "fxaa"))      return false;
+    if (!compile(copy_,       shaders::kCopyFragment,       "copy"))      return false;
 
     emptyVao_.Create();
 
     GLint maxSamples = 0;
-    glGetIntegerv(GL_MAX_SAMPLES, &maxSamples);   // shared limit for MSAA textures
-    maxSamples_ = maxSamples > 0 ? static_cast<int>(maxSamples) : 1;
+    GLint maxColorSamples = 0;
+    GLint maxDepthSamples = 0;
+    glGetIntegerv(GL_MAX_SAMPLES, &maxSamples);
+    glGetIntegerv(GL_MAX_COLOR_TEXTURE_SAMPLES, &maxColorSamples);
+    glGetIntegerv(GL_MAX_DEPTH_TEXTURE_SAMPLES, &maxDepthSamples);
+    const int globalLimit = maxSamples > 0 ? static_cast<int>(maxSamples) : 1;
+    const int colorLimit = maxColorSamples > 0 ? static_cast<int>(maxColorSamples) : globalLimit;
+    const int depthLimit = maxDepthSamples > 0 ? static_cast<int>(maxDepthSamples) : globalLimit;
+    maxSamples_ = std::max(1, std::min({globalLimit, colorLimit, depthLimit}));
     return true;
 }
 
 void PostProcessChain::Resize(int width, int height, int msaaSamples) {
     RenderContext::AssertRenderThread("PostProcessChain::Resize");
     if (width <= 0 || height <= 0) return;
+
+    // Only allocate the portable 1/2/4 modes. Normalise before the no-op test
+    // so repeatedly requesting (for example) 8 on a 4-sample driver does not
+    // reallocate every frame, and step down if any attachment class has a
+    // lower driver limit than GL_MAX_SAMPLES.
+    msaaSamples = msaaSamples >= 4 ? 4 : (msaaSamples >= 2 ? 2 : 1);
+    while (msaaSamples > maxSamples_ && msaaSamples > 1) msaaSamples /= 2;
+
     if (width == width_ && height == height_ && msaaSamples == msaaSamples_ && hdrColor_.valid())
         return;   // no change
 
@@ -50,9 +67,11 @@ void PostProcessChain::Resize(int width, int height, int msaaSamples) {
     // the 2x2 downsample averaging.
     bloomW_ = std::max(1, width / 2);
     bloomH_ = std::max(1, height / 2);
-    msaaSamples_ = std::clamp(msaaSamples, 1, maxSamples_);
+    msaaSamples_ = msaaSamples;
 
     hdrColor_.Allocate(RenderTexture::Format::Rgba16F, width_, height_, 1, false);
+    hdrDepth_.Allocate(RenderTexture::Format::Depth24, width_, height_, 1, false);
+    ldrColor_.Allocate(RenderTexture::Format::Rgba8, width_, height_, 1, false);
     bloomA_.Allocate(RenderTexture::Format::Rgba16F, bloomW_, bloomH_, 1, false);
     bloomB_.Allocate(RenderTexture::Format::Rgba16F, bloomW_, bloomH_, 1, false);
 
@@ -64,6 +83,9 @@ void PostProcessChain::Resize(int width, int height, int msaaSamples) {
     // Attachments (Create() is idempotent, so these survive repeated resizes).
     hdrFbo_.Create();
     hdrFbo_.AttachColor(hdrColor_, 0, 0);
+    hdrFbo_.AttachDepth(hdrDepth_);
+    ldrFbo_.Create();
+    ldrFbo_.AttachColor(ldrColor_, 0, 0);
     bloomFboA_.Create();
     bloomFboA_.AttachColor(bloomA_, 0, 0);
     bloomFboB_.Create();
@@ -86,6 +108,7 @@ void PostProcessChain::Resize(int width, int height, int msaaSamples) {
         glBindFramebuffer(GL_FRAMEBUFFER, 0);
     };
     check(hdrFbo_, "hdr");
+    check(ldrFbo_, "ldr");
     check(bloomFboA_, "bloomA");
     check(bloomFboB_, "bloomB");
     if (msaaSamples_ > 1) check(msaaFbo_, "msaa");
@@ -103,12 +126,48 @@ void PostProcessChain::BeginScene() {
     glEnable(GL_CULL_FACE);
     glCullFace(GL_BACK);
     glFrontFace(GL_CCW);
-    if (msaaSamples_ > 1) msaaFbo_.Bind();
-    else hdrFbo_.Bind();
+    if (msaaSamples_ > 1) {
+        msaaFbo_.Bind();
+    } else {
+        // BeginSceneWithDepth temporarily replaces this attachment. Restore the
+        // owned depth buffer before a normal scene clear.
+        hdrFbo_.AttachDepth(hdrDepth_);
+        hdrFbo_.Bind();
+    }
     glViewport(0, 0, width_, height_);
     glClearColor(0.0f, 0.0f, 0.0f, 1.0f);
     glClearDepth(1.0);
     glClear(GL_COLOR_BUFFER_BIT | GL_DEPTH_BUFFER_BIT);
+}
+
+void PostProcessChain::BeginSceneWithDepth(const RenderTexture& externalDepth) {
+    RenderContext::AssertRenderThread("PostProcessChain::BeginSceneWithDepth");
+    if (msaaSamples_ != 1 || !externalDepth.valid() ||
+        externalDepth.target() != GL_TEXTURE_2D || externalDepth.samples() != 1 ||
+        externalDepth.width() != width_ || externalDepth.height() != height_) {
+        std::fprintf(stderr,
+                     "[PostProcessChain] BeginSceneWithDepth requires single-sample mode "
+                     "and a matching single-sample 2D depth texture\n");
+        return;
+    }
+
+    glEnable(GL_DEPTH_TEST);
+    glDepthMask(GL_TRUE);
+    glEnable(GL_CULL_FACE);
+    glCullFace(GL_BACK);
+    glFrontFace(GL_CCW);
+
+    hdrFbo_.AttachDepth(externalDepth);
+    if (!hdrFbo_.CheckComplete()) {
+        hdrFbo_.AttachDepth(hdrDepth_);
+        return;
+    }
+    hdrFbo_.Bind();
+    glViewport(0, 0, width_, height_);
+    glClearColor(0.0f, 0.0f, 0.0f, 1.0f);
+    // The external depth is an input as well as a depth-write target: never
+    // clear it here. A subsequent ordinary BeginScene restores owned depth.
+    glClear(GL_COLOR_BUFFER_BIT);
 }
 
 void PostProcessChain::EndScene() {
@@ -161,12 +220,13 @@ void PostProcessChain::RenderBloom() {
     glEnable(GL_CULL_FACE);
 }
 
-void PostProcessChain::Composite() {
-    RenderContext::AssertRenderThread("PostProcessChain::Composite");
-    glBindFramebuffer(GL_FRAMEBUFFER, 0);
+void PostProcessChain::CompositeToLdr() {
+    RenderContext::AssertRenderThread("PostProcessChain::CompositeToLdr");
+    ldrFbo_.Bind();
     glViewport(0, 0, width_, height_);
     glDisable(GL_DEPTH_TEST);
     glDisable(GL_CULL_FACE);
+    glDisable(GL_BLEND);
 
     composite_.Use();
     hdrColor_.Bind(0);
@@ -178,6 +238,37 @@ void PostProcessChain::Composite() {
     DrawFullscreen();
 
     ShaderProgram::Unuse();
+}
+
+void PostProcessChain::Present(bool fxaa) {
+    RenderContext::AssertRenderThread("PostProcessChain::Present");
+    glBindFramebuffer(GL_FRAMEBUFFER, 0);
+    glViewport(0, 0, width_, height_);
+    glDisable(GL_DEPTH_TEST);
+    glDisable(GL_CULL_FACE);
+    // In particular, do not let blending read the default framebuffer: the
+    // presentation source is exclusively the separate gamma-encoded LDR target.
+    glDisable(GL_BLEND);
+
+    if (fxaa) {
+        fxaa_.Use();
+        fxaa_.Set("uImage", 0);
+        fxaa_.Set("uTexelSize", glm::vec2(1.0f / static_cast<float>(width_),
+                                          1.0f / static_cast<float>(height_)));
+    } else {
+        copy_.Use();
+        copy_.Set("uImage", 0);
+    }
+    ldrColor_.Bind(0);
+    DrawFullscreen();
+
+    ShaderProgram::Unuse();
+}
+
+void PostProcessChain::Composite() {
+    RenderContext::AssertRenderThread("PostProcessChain::Composite");
+    CompositeToLdr();
+    Present(false);
 }
 
 } // namespace gldx

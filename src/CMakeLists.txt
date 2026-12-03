@@ -34,7 +34,7 @@ target_include_directories(${TARGET_NAME} PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
 target_link_libraries(${TARGET_NAME} PRIVATE gldxwin gldxcli gldx)
 
 set_target_properties(${TARGET_NAME} PROPERTIES
-    OUTPUT_NAME ${TARGET_NAME}
+    OUTPUT_NAME ${APP_OUTPUT_NAME}
     RUNTIME_OUTPUT_DIRECTORY ${CMAKE_RUNTIME_OUTPUT_DIRECTORY})
 
 # MSVC: /bigobj for the same reason every demo target carries it (see

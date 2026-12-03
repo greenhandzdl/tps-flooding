@@ -70,7 +70,7 @@ set(CMAKE_CXX_EXTENSIONS OFF)
 
 # Runtime artifacts share one configurable directory. Keep this a name rather
 # than an absolute path so the generated helper scripts resolve the same location.
-set(GLDX_OUTPUT_DIR_NAME "artifacts" CACHE STRING
+set(GLDX_OUTPUT_DIR_NAME "output" CACHE STRING
     "Runtime output directory name, relative to the source directory")
 if(GLDX_OUTPUT_DIR_NAME STREQUAL "" OR GLDX_OUTPUT_DIR_NAME MATCHES "/" OR
    GLDX_OUTPUT_DIR_NAME MATCHES "\\\\")
@@ -84,6 +84,7 @@ option(GLDX_BUILD_DEMOS "Build the template feature demos" ON)
 # Primary executable name, kept stable so the CI artifact GLFW_Template-<platform>
 # is unaffected. Consumed by src/CMakeLists.txt.
 set(TARGET_NAME "GLFW_Template")
+set(APP_OUTPUT_NAME "IslandRoam" CACHE STRING "Primary application executable name")
 
 # Build option: assimp-backed 3D model import (pulls the heavy vendored submodule
 # into the build). Declared here so cmake/Assimp.cmake and src/gldx can both read

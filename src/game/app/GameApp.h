@@ -14,6 +14,8 @@
 
 namespace game {
 
+enum class RenderPipeline { Forward, Hybrid };
+
 struct GameOptions {
     std::string model = "src/assets/models/aigei/Lamy_Idol_Mark2_1.0.pmx";
     std::string action;
@@ -29,7 +31,13 @@ struct GameOptions {
     float distance = 6.0f;
     bool showHud = true;
     bool water = true;
+    RenderPipeline pipeline = RenderPipeline::Hybrid;
+    int msaaSamples = 1; // hybrid is single-sample; forward defaults to 4
+    bool ssao = true;
+    bool fxaa = true;
     bool bloom = true;
+    float bloomStrength = 0.25f;
+    float bloomThreshold = 1.0f;
     bool scripted = false;
     ShadingMode shading = ShadingMode::Pbr; // initial mode for every object
     ShadingObject shadingObject = ShadingObject::Character;

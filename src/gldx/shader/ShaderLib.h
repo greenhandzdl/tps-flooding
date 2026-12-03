@@ -419,9 +419,11 @@ void main() {
     vec3 H = normalize(V + L);
     float NoL = max(dot(N, L), 0.0);
     float spec = pow(max(dot(N, H), 0.0), shininess) * NoL;
-    vec3 diffuse = albedo * (1.0 - metallic) * NoL;
+    // Keep Lambert on the same energy scale as the PBR path. Without the 1/PI
+    // factor the 3.1-intensity sun washes out non-PBR characters before ACES.
+    vec3 diffuse = albedo * (1.0 - metallic) * NoL / 3.14159265359;
     float shadow = StyleShadow(vWorldPos, N, L);
-    color += (diffuse + specularTint * spec * 2.0)
+    color += (diffuse + specularTint * spec * 0.35)
            * dirColor.rgb * dirColor.w * shadow;
 
     for (int i = 0; i < pointCount.x; ++i) {
@@ -434,7 +436,8 @@ void main() {
         atten *= atten;
         float pNoL = max(dot(N, pl), 0.0);
         float pSpec = pow(max(dot(N, ph), 0.0), shininess) * pNoL;
-        color += (albedo * (1.0 - metallic) * pNoL + specularTint * pSpec)
+        color += (albedo * (1.0 - metallic) * pNoL / 3.14159265359
+                  + specularTint * pSpec * 0.35)
                * points[i].colorIntensity.rgb * points[i].colorIntensity.w * atten;
     }
     FragColor = vec4(StyleFog(color, vWorldPos), surface.a);

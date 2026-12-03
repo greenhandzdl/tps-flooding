@@ -17,6 +17,7 @@ class BumpAction;
 struct CharacterIntent {
     glm::vec3 move{0.0f};       // world-space, XZ only
     bool run = false;
+    bool crouch = false;
     bool attackPressed = false;
     bool jumpPressed = false;
 };
@@ -54,11 +55,12 @@ public:
     [[nodiscard]] const gldx::RigProfile& rig() const noexcept { return rig_; }
 
 private:
-    enum class DebugAction { None, Idle, Walk, Run, Swim };
+    enum class DebugAction { None, Idle, Walk, Run, Crouch, CrouchWalk, Swim };
 
     void UpdateLocomotion(World& world, const CharacterIntent& intent, float dt, double time);
     void UpdateAnimation(const CharacterIntent& intent, float dt);
     void SelectAction(const CharacterIntent& intent);
+    [[nodiscard]] float AnimationRate(const CharacterIntent& intent) const noexcept;
     [[nodiscard]] bool Busy() const noexcept;
     [[nodiscard]] bool IsOneShot() const noexcept;
 
@@ -72,11 +74,14 @@ private:
     gldx::RigProfile rig_;
     gldx::GroundContact ground_;
     std::vector<glm::mat4> localPose_;
+    std::vector<glm::mat4> swimWorld_; // FK positions used for the waterline solve
     float restLift_ = 0.0f;
 
     std::unique_ptr<gldx::ProceduralIdle> idle_;
     std::unique_ptr<gldx::ProceduralWalk> walk_;
     std::unique_ptr<gldx::ProceduralRun> run_;
+    std::unique_ptr<gldx::ProceduralCrouch> crouch_;
+    std::unique_ptr<gldx::ProceduralWalk> crouchWalk_;
     std::unique_ptr<gldx::ProceduralAttack> attack_;
     std::unique_ptr<gldx::ProceduralJump> jump_;
     std::unique_ptr<gldx::ProceduralSwim> swim_;

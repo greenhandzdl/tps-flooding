@@ -1,11 +1,11 @@
 #!/bin/bash
 # run.sh - Run a demo executable produced by this project
-# Usage: ./scripts/run.sh [target]      target defaults to @TARGET_NAME@
+# Usage: ./scripts/run.sh [target]      target defaults to @APP_OUTPUT_NAME@
 #        e.g. ./scripts/run.sh pbr_showcase
 #             ./scripts/run.sh voxel_terrain
 #             ./scripts/run.sh pbr_lighting --quit-after 3
 # Each demo under src/demo/<name> is built to @OUTPUT_DIR_NAME@/<name>;
-# the Island Roam application is @TARGET_NAME@ (from src/main.cpp).
+# the Island Roam application is @APP_OUTPUT_NAME@ (from src/main.cpp).
 
 set -e
 
@@ -13,7 +13,7 @@ SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 PROJECT_ROOT="$(dirname "$SCRIPT_DIR")"
 BUILD_DIR="$PROJECT_ROOT/@BUILD_DIR_NAME@"
 OUTPUT_DIR="$PROJECT_ROOT/@OUTPUT_DIR_NAME@"
-EXECUTABLE="$OUTPUT_DIR/${1:-@TARGET_NAME@}"
+EXECUTABLE="$OUTPUT_DIR/${1:-@APP_OUTPUT_NAME@}"
 
 echo "========================================="
 echo "GLFW Template Run Script"

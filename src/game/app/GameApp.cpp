@@ -16,6 +16,7 @@ import gldxcli;
 
 #include "game/app/GameApp.h"
 #include "game/character/CharacterPass.h"
+#include "game/render/DeferredScenePass.h"
 #include "game/render/ScenePass.h"
 
 namespace game {
@@ -53,6 +54,10 @@ GameApp::GameApp(gldx::win::Window& window, GameOptions options)
         SetModeFor(shading_, shading_.selected, mode);
         std::fprintf(stderr, "[game] shading %s = %s\n",
                      ShadingObjectName(shading_.selected), ShadingModeName(mode));
+    };
+    input_.onShadingAll = [this](ShadingMode mode) {
+        SetAllModes(shading_, mode);
+        std::fprintf(stderr, "[game] shading all = %s\n", ShadingModeName(mode));
     };
     input_.onNextObject = [this] {
         shading_.selected = NextShadingObject(shading_.selected);
@@ -103,7 +108,7 @@ GameApp::GameApp(gldx::win::Window& window, GameOptions options)
         valid_ = false;
         return;
     }
-    post_.SetExposure(1.08f);
+    post_.SetExposure(1.0f);
     lights_.Init();
     white_.Upload(WhitePixel());
     if (auto loadedFont = font_.LoadSystem(48.0f); !loadedFont) {
@@ -116,12 +121,19 @@ GameApp::GameApp(gldx::win::Window& window, GameOptions options)
     }
     character_.SetSpawn(glm::vec2(options_.spawnX, options_.spawnZ));
 
-    auto scenePass = std::make_unique<ScenePass>();
-    if (!scenePass->ready()) valid_ = false;
-    renderer_.AddPass(std::move(scenePass));
-    renderer_.AddPass(std::make_unique<WorldPass>(world_));
+    if (options_.pipeline == RenderPipeline::Hybrid) {
+        auto deferred = std::make_unique<DeferredScenePass>(world_, environment_, options_.ssao);
+        if (!deferred->Init()) valid_ = false;
+        renderer_.AddPass(std::move(deferred));
+    } else {
+        auto scenePass = std::make_unique<ScenePass>();
+        if (!scenePass->ready()) valid_ = false;
+        renderer_.AddPass(std::move(scenePass));
+        renderer_.AddPass(std::make_unique<WorldPass>(world_));
+    }
     renderer_.AddPass(std::make_unique<gldx::SkyboxPass>());
     auto characterPass = std::make_unique<CharacterPass>(character_, shading_);
+    characterPass->SetHybrid(options_.pipeline == RenderPipeline::Hybrid);
     if (!characterPass->ready()) valid_ = false;
     renderer_.AddPass(std::move(characterPass));
 
@@ -220,7 +232,12 @@ void GameApp::OnFrame(gldx::win::FrameInfo& info) {
     frame.sky.box = &skybox_;
     frame.sky.env = &environment_;
     frame.ibl.enabled = environment_.valid();
+    frame.msaaSamples = options_.msaaSamples;
+    frame.useFxaa = options_.fxaa;
     frame.useBloom = options_.bloom;
+    frame.bloomStrength = options_.bloomStrength;
+    frame.bloomThreshold = options_.bloomThreshold;
+    frame.bloomIterations = 4;
     frame.fbWidth = info.fbWidth;
     frame.fbHeight = info.fbHeight;
     frame.smoothedFps = info.smoothedFps;
@@ -241,6 +258,10 @@ void GameApp::OnFrame(gldx::win::FrameInfo& info) {
     telemetry_.waterDepth = character_.waterDepth();
     telemetry_.time = simTime_;
     telemetry_.fps = info.smoothedFps;
+    telemetry_.pipeline = options_.pipeline == RenderPipeline::Hybrid ? "hybrid" : "forward";
+    telemetry_.msaa = post_.samples();
+    telemetry_.ssao = options_.ssao && options_.pipeline == RenderPipeline::Hybrid;
+    telemetry_.fxaa = options_.fxaa;
     telemetry_.collisions = character_.collisionCount();
     telemetry_.hits = world_.hitCount();
     telemetry_.grounded = character_.grounded();
