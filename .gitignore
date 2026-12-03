@@ -1,0 +1,52 @@
+# Build output
+/output/
+/build/
+/build-*/
+/cmake-build-*/
+
+# 取证截图、快照与实验报告等本地产物，一律不入库
+/outputs/
+
+# Generated scripts
+/scripts/build.sh
+/scripts/clean.sh
+/scripts/run.sh
+
+# CMake generated
+/CMakeLists.txt.user
+/CMakeCache.txt
+/CMakeFiles
+/Makefile
+/cmake_install.cmake
+/install_manifest.txt
+/compile_commands.json
+
+# IDE specific
+.vscode/
+.idea/
+.qoder/
+*.swp
+*.swo
+*~
+
+# macOS specific
+.DS_Store
+
+# Backup files
+*.bak
+*.backup
+
+# Compiled
+*.o
+*.a
+*.so
+*.dylib
+*.exe
+
+# Rigged model assets are never versioned. The anim-rigid demo loads its FBX at
+# run time from src/demo/anim-rigid/ (see doc/user/10-demos.md); real mesh data is
+# staged through src/assets/models/, which has its own ignore-everything rule.
+# This is a whole-tree rule on purpose: it is the difference between "we read the
+# FBX" and "we committed the FBX".
+*.fbx
+output/.modelcache/
