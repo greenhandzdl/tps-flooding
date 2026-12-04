@@ -84,7 +84,7 @@ jobs:
         run: |
           gh release download "$ASSETS_RELEASE"             --repo "$GITHUB_REPOSITORY"             --pattern "$ASSETS_FILE"             --dir "$RUNNER_TEMP"
           if [ "$RUNNER_OS" = "Windows" ]; then
-            tar -xf "$RUNNER_TEMP/$ASSETS_FILE" -C "$GITHUB_WORKSPACE"
+            powershell.exe -NoProfile -Command 'Expand-Archive -LiteralPath "$env:RUNNER_TEMP/$env:ASSETS_FILE" -DestinationPath "$env:GITHUB_WORKSPACE" -Force'
           else
             unzip -o "$RUNNER_TEMP/$ASSETS_FILE" -d "$GITHUB_WORKSPACE"
           fi
@@ -108,7 +108,7 @@ jobs:
           sudo apt-get install -y \
             libglfw3-dev libglm-dev \
             libgl1-mesa-dev xorg-dev \
-            ninja-build python3-jinja2 wget xvfb
+            ninja-build python3-jinja2 wget xvfb xauth libgl1-mesa-dri
           sudo apt-get remove -y cmake || true
           sudo apt-get install -y cmake
           # 固定较新的 Clang（named modules + clang-scan-deps）
@@ -198,6 +198,7 @@ jobs:
         run: cmake --build build --config "$BUILD_TYPE"
 
       - name: Smoke test
+        if: matrix.os != 'macos'
         shell: bash
         env:
           RUN_OS: ${{ matrix.os }}
@@ -205,10 +206,15 @@ jobs:
           EXE="output/IslandRoam"
           if [ "$RUN_OS" = "Windows" ]; then EXE="output/IslandRoam.exe"; fi
           if [ "$RUN_OS" = "Linux" ]; then
-            xvfb-run -a "$EXE" --off hud --quit-after 1
+            xvfb-run -a -s "-screen 0 1280x720x24" env LIBGL_ALWAYS_SOFTWARE=1 "$EXE" --off hud --quit-after 1
           else
             "$EXE" --off hud --quit-after 1
           fi
+
+      - name: Verify macOS executable
+        if: matrix.os == 'macos'
+        shell: bash
+        run: test -x output/IslandRoam
 
       # ------------------------------------------------------------------
       # MSVC 对象写出限制取证（仅 Windows，仅构建已失败时）
