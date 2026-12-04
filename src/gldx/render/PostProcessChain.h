@@ -55,6 +55,7 @@ public:
     // LDR -> default framebuffer. FXAA runs in display/gamma space; false is a
     // plain copy. Neither path samples from the default framebuffer.
     void Present(bool fxaa);
+    void Present(bool fxaa, int displayWidth, int displayHeight);
 
     // Backwards-compatible tonemap + plain present path.
     void Composite();

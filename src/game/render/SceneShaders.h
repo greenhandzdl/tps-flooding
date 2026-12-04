@@ -23,6 +23,10 @@ vec3 StyleFog(vec3 color, vec3 worldPos) {
                     max(fogParams.z - fogParams.y, 1e-4), 0.0, 1.0);
     return mix(color, fogColor.rgb, f);
 }
+float LightFalloff(float distance, float range) {
+    float t = clamp(1.0 - distance / max(range, 0.001), 0.0, 1.0);
+    return (t * t) / (1.0 + 2.0 * distance * distance);
+}
 )GLSL";
 
 // True metallic/roughness Cook-Torrance direct lighting for instanced draws.
@@ -70,8 +74,7 @@ void main() {
         vec3 pl = d / max(dist, 1e-4);
         vec3 ph = normalize(V + pl);
         float pNoL = max(dot(N, pl), 0.0);
-        float atten = clamp(1.0 - dist / range, 0.0, 1.0);
-        atten *= atten;
+        float atten = LightFalloff(dist, range);
         vec3 pF = F_Schlick(max(dot(ph, V), 0.0), vec3(0.04));
         vec3 pSpec = D_GGX(max(dot(N, ph), 0.0), a) * V_Smith(NoV, pNoL, a) * pF;
         color += (albedo * (1.0 - pF) / PI + pSpec)
@@ -86,16 +89,17 @@ in vec3 vWorldPos;
 in vec3 vNormal;
 in vec4 vColor;
 out vec4 FragColor;
-)GLSL") + kLightingBlock + R"GLSL(
+)GLSL") + kLightingBlock + gldx::shaders::kToonLighting + R"GLSL(
 void main() {
     vec3 N = normalize(vNormal);
     vec3 V = normalize(cameraPos.xyz - vWorldPos);
     vec3 L = normalize(-dirDirection.xyz);
-    float d = clamp(dot(N, L) * 0.5 + 0.5, 0.0, 1.0);
-    vec3 color = vColor.rgb * mix(vec3(0.58, 0.74, 1.08), vec3(1.16, 1.02, 0.78), d);
-    color *= ambientTint.rgb + dirColor.rgb * dirColor.w * 0.32;
+    float NoL = max(dot(N, L), 0.0);
+    vec3 albedo = ToonSaturate(vColor.rgb, 1.16);
+    vec3 color = ToonCoolTint(albedo, NoL) * (ambientTint.rgb + dirColor.rgb * dirColor.w * 0.42);
+    color += ambientTint.rgb * albedo * 0.22;
     float rim = pow(1.0 - max(dot(N, V), 0.0), 3.0);
-    color += rim * 0.12 * dirColor.rgb * dirColor.w * vColor.rgb;
+    color += rim * 0.025 * dirColor.rgb * dirColor.w * albedo;
     FragColor = vec4(StyleFog(color, vWorldPos), 1.0);
 }
 )GLSL";
@@ -105,17 +109,18 @@ in vec3 vWorldPos;
 in vec3 vNormal;
 in vec4 vColor;
 out vec4 FragColor;
-)GLSL") + kLightingBlock + R"GLSL(
+)GLSL") + kLightingBlock + gldx::shaders::kToonLighting + R"GLSL(
 void main() {
     vec3 N = normalize(vNormal);
     vec3 V = normalize(cameraPos.xyz - vWorldPos);
     vec3 L = normalize(-dirDirection.xyz);
     vec3 H = normalize(V + L);
     float NoL = max(dot(N, L), 0.0);
-    float spec = pow(max(dot(N, H), 0.0), 48.0) * NoL;
+    float spec = ToonSpecular(N, H, NoL);
+    vec3 albedo = ToonSaturate(vColor.rgb, 1.14);
     vec3 sun = dirColor.rgb * dirColor.w;
-    vec3 color = ambientTint.rgb * vColor.rgb
-               + (vColor.rgb * NoL / 3.14159265359 + spec * 0.25) * sun;
+    vec3 color = ambientTint.rgb * albedo
+               + (ToonTint(albedo, NoL) * NoL / 3.14159265359 + spec) * sun;
     for (int i = 0; i < pointCount.x; ++i) {
         vec3 d = points[i].posRange.xyz - vWorldPos;
         float dist = length(d);
@@ -123,10 +128,9 @@ void main() {
         vec3 pl = d / max(dist, 1e-4);
         vec3 ph = normalize(V + pl);
         float pNoL = max(dot(N, pl), 0.0);
-        float atten = clamp(1.0 - dist / range, 0.0, 1.0);
-        atten *= atten;
-        float pSpec = pow(max(dot(N, ph), 0.0), 48.0) * pNoL;
-        color += (vColor.rgb * pNoL / 3.14159265359 + pSpec * 0.25)
+        float atten = LightFalloff(dist, range);
+        float pSpec = ToonSpecular(N, ph, pNoL);
+        color += (ToonTint(albedo, pNoL) * pNoL / 3.14159265359 + pSpec)
                * points[i].colorIntensity.rgb * points[i].colorIntensity.w * atten;
     }
     FragColor = vec4(StyleFog(color, vWorldPos), 1.0);

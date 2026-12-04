@@ -26,35 +26,54 @@ Input::Input(gldx::win::Window& window, bool scripted) : scripted_(scripted) {
     if (const char* crouch = std::getenv("GLDX_CROUCH")) scriptedCrouch_ = std::atoi(crouch) != 0;
     if (const char* at = std::getenv("GLDX_PRESS_AT")) pressAt_ = std::atof(at);
     if (const char* key = std::getenv("GLDX_PRESS_KEY")) pressKey_ = std::atoi(key);
+    if (const char* at = std::getenv("GLDX_PRESS_AT_2")) pressAtSecond_ = std::atof(at);
+    if (const char* key = std::getenv("GLDX_PRESS_KEY_2")) pressKeySecond_ = std::atoi(key);
+    if (const char* at = std::getenv("GLDX_PRESS_AT_3")) pressAtThird_ = std::atof(at);
+    if (const char* key = std::getenv("GLDX_PRESS_KEY_3")) pressKeyThird_ = std::atoi(key);
 
     window.OnKey([this](gldx::win::Window& win, gldx::win::Key key,
                         gldx::win::KeyAction action, int) {
+        if (onBindingCapture && onBindingCapture()) {
+            if (onUiKey) onUiKey(key, action);
+            return;
+        }
         if (scripted_ || action != gldx::win::KeyAction::Press) return;
+        // Shader switching is global by default and remains available while a
+        // menu is open. Per-object editing is the secondary 4/5/6 binding.
         switch (key) {
-            case gldx::win::Key::Space: jumpPressed_ = true; break;
-            case gldx::win::Key::Num1: if (onShadingMode) onShadingMode(ShadingMode::Pbr); break;
-            case gldx::win::Key::Num2: if (onShadingMode) onShadingMode(ShadingMode::Gooch); break;
-            case gldx::win::Key::Num3: if (onShadingMode) onShadingMode(ShadingMode::BlinnPhong); break;
-            case gldx::win::Key::Num4: if (onShadingAll) onShadingAll(ShadingMode::Pbr); break;
-            case gldx::win::Key::Num5: if (onShadingAll) onShadingAll(ShadingMode::Gooch); break;
-            case gldx::win::Key::Num6: if (onShadingAll) onShadingAll(ShadingMode::BlinnPhong); break;
+            case gldx::win::Key::Num1: if (onShadingAll) onShadingAll(ShadingMode::Pbr); return;
+            case gldx::win::Key::Num2: if (onShadingAll) onShadingAll(ShadingMode::Gooch); return;
+            case gldx::win::Key::Num3: if (onShadingAll) onShadingAll(ShadingMode::BlinnPhong); return;
+            case gldx::win::Key::Num4: if (onShadingMode) onShadingMode(ShadingMode::Pbr); return;
+            case gldx::win::Key::Num5: if (onShadingMode) onShadingMode(ShadingMode::Gooch); return;
+            case gldx::win::Key::Num6: if (onShadingMode) onShadingMode(ShadingMode::BlinnPhong); return;
+            default: break;
+        }
+        if (onUiKey && onUiKey(key, action)) return;
+        if (key == bindings_[BindAction::Attack]) attackPressed_ = true;
+        if (key == bindings_[BindAction::Jump]) jumpPressed_ = true;
+        switch (key) {
             case gldx::win::Key::Tab: if (onNextObject) onNextObject(); break;
             case gldx::win::Key::F: SetCaptured(!captured_); break;
             case gldx::win::Key::H: showHud = !showHud; break;
+            case gldx::win::Key::V: showVitals = !showVitals; break;
+            case gldx::win::Key::B: showDebug = !showDebug; break;
             case gldx::win::Key::X: win.Close(); break;
-            case gldx::win::Key::Escape:
-                if (captured_) SetCaptured(false);
-                else win.Close();
-                break;
             default: break;
         }
+        if (key == bindings_[BindAction::Pause] && onEscape) onEscape();
     });
     window.OnMouseButton([this](gldx::win::Window& win, gldx::win::MouseButton button,
                                 gldx::win::KeyAction action, int) {
         if (scripted_) return;
         if (button == gldx::win::MouseButton::Left && action == gldx::win::KeyAction::Press) {
+            if (onPrimaryAction && onPrimaryAction()) return;
             attackPressed_ = true;
             if (!captured_) SetCaptured(true);
+        }
+        if (button == gldx::win::MouseButton::Left && action == gldx::win::KeyAction::Release
+            && onMouseRelease) {
+            onMouseRelease();
         }
         if (button == gldx::win::MouseButton::Right) {
             rightDragging_ = action != gldx::win::KeyAction::Release;
@@ -63,6 +82,7 @@ Input::Input(gldx::win::Window& window, bool scripted) : scripted_(scripted) {
     });
     window.OnCursor([this](gldx::win::Window&, gldx::win::Vec2d position) {
         if (scripted_) return;
+        if (onUiCursor) onUiCursor(position);
         if (!haveCursor_) {
             lastX_ = position.x;
             lastY_ = position.y;
@@ -73,9 +93,10 @@ Input::Input(gldx::win::Window& window, bool scripted) : scripted_(scripted) {
         const float dy = static_cast<float>(position.y - lastY_);
         lastX_ = position.x;
         lastY_ = position.y;
-        if (captured_ || rightDragging_) camera_.Drag(glm::vec2(dx, dy));
+        if (captured_ || rightDragging_) camera_.Drag(glm::vec2(dx, dy) * sensitivity);
     });
     window.OnScroll([this](gldx::win::Window&, double, double dy) {
+        if (onUiScroll && onUiScroll(static_cast<float>(dy))) return;
         if (!scripted_) camera_.Scroll(static_cast<float>(dy));
     });
 }
@@ -90,9 +111,8 @@ void Input::SetCaptured(bool captured) {
 }
 
 void Input::PumpScripted(double time) {
-    if (pressDone_ || pressAt_ < 0.0 || time < pressAt_) return;
-    pressDone_ = true;
-    switch (pressKey_) {
+    auto dispatch = [&](int pressKey) {
+    switch (pressKey) {
         case 0: scriptedMove_ = 0; scriptedRun_ = false; break;
         case 1: scriptedMove_ = 1; scriptedRun_ = false; break;
         case 2: scriptedMove_ = 1; scriptedRun_ = true; break;
@@ -106,7 +126,20 @@ void Input::PumpScripted(double time) {
         case 12: if (onShadingAll) onShadingAll(ShadingMode::Pbr); break;
         case 13: if (onShadingAll) onShadingAll(ShadingMode::Gooch); break;
         case 14: if (onShadingAll) onShadingAll(ShadingMode::BlinnPhong); break;
-        default: break;
+        default: if (onCommand) onCommand(pressKey); break;
+    }
+    };
+    if (!pressDone_ && pressAt_ >= 0.0 && time >= pressAt_) {
+        pressDone_ = true;
+        dispatch(pressKey_);
+    }
+    if (!pressDoneSecond_ && pressAtSecond_ >= 0.0 && time >= pressAtSecond_) {
+        pressDoneSecond_ = true;
+        dispatch(pressKeySecond_);
+    }
+    if (!pressDoneThird_ && pressAtThird_ >= 0.0 && time >= pressAtThird_) {
+        pressDoneThird_ = true;
+        dispatch(pressKeyThird_);
     }
 }
 
@@ -116,18 +149,18 @@ CharacterIntent Input::ReadIntent(gldx::win::Window& window) {
     float forward = scriptedMove_ != 0 ? 1.0f : 0.0f;
     float right = 0.0f;
     if (!scripted_) {
-        forward += (window.KeyIsDown(gldx::win::Key::W) ? 1.0f : 0.0f)
-                 - (window.KeyIsDown(gldx::win::Key::S) ? 1.0f : 0.0f);
-        right += (window.KeyIsDown(gldx::win::Key::D) ? 1.0f : 0.0f)
-               - (window.KeyIsDown(gldx::win::Key::A) ? 1.0f : 0.0f);
+        forward += (window.KeyIsDown(bindings_[BindAction::Forward]) ? 1.0f : 0.0f)
+                 - (window.KeyIsDown(bindings_[BindAction::Back]) ? 1.0f : 0.0f);
+        right += (window.KeyIsDown(bindings_[BindAction::Right]) ? 1.0f : 0.0f)
+               - (window.KeyIsDown(bindings_[BindAction::Left]) ? 1.0f : 0.0f);
     }
     const float yaw = camera_.yaw();
     const glm::vec3 cameraForward(-std::sin(yaw), 0.0f, -std::cos(yaw));
     const glm::vec3 cameraRight(std::cos(yaw), 0.0f, -std::sin(yaw));
     intent.move = cameraForward * forward + cameraRight * right;
     if (glm::length(intent.move) > 1.0f) intent.move = glm::normalize(intent.move);
-    intent.run = scriptedRun_ || (!scripted_ && window.KeyIsDown(gldx::win::Key::LeftShift));
-    intent.crouch = scriptedCrouch_ || (!scripted_ && window.KeyIsDown(gldx::win::Key::LeftControl));
+    intent.run = scriptedRun_ || (!scripted_ && window.KeyIsDown(bindings_[BindAction::Run]));
+    intent.crouch = scriptedCrouch_ || (!scripted_ && window.KeyIsDown(bindings_[BindAction::Crouch]));
     intent.attackPressed = attackPressed_;
     intent.jumpPressed = jumpPressed_;
     return intent;

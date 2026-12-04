@@ -1,8 +1,10 @@
 #include "gldx/core/Platform.h"
 
 #include <algorithm>
+#include <chrono>
 #include <cmath>
 #include <cstdio>
+#include <cstdlib>
 #include <initializer_list>
 #include <memory>
 #include <string>
@@ -16,8 +18,13 @@ import gldxcli;
 
 #include "game/app/GameApp.h"
 #include "game/character/CharacterPass.h"
+#include "game/enemies/ZombiePass.h"
 #include "game/render/DeferredScenePass.h"
 #include "game/render/ScenePass.h"
+#include "game/render/WorldShadowPass.h"
+#include "game/render/SlashEffect.h"
+#include "game/ui/MenuPass.h"
+#include "game/ui/GameText.h"
 
 namespace game {
 namespace {
@@ -49,6 +56,7 @@ std::string CompactShadingLine(const ShadingState& state,
 GameApp::GameApp(gldx::win::Window& window, GameOptions options)
     : window_(window), options_(std::move(options)), input_(window, options_.scripted) {
     SetAllModes(shading_, options_.shading);
+    globalShading_ = options_.shading;
     shading_.selected = options_.shadingObject;
     input_.onShadingMode = [this](ShadingMode mode) {
         SetModeFor(shading_, shading_.selected, mode);
@@ -56,6 +64,7 @@ GameApp::GameApp(gldx::win::Window& window, GameOptions options)
                      ShadingObjectName(shading_.selected), ShadingModeName(mode));
     };
     input_.onShadingAll = [this](ShadingMode mode) {
+        globalShading_ = mode;
         SetAllModes(shading_, mode);
         std::fprintf(stderr, "[game] shading all = %s\n", ShadingModeName(mode));
     };
@@ -65,14 +74,53 @@ GameApp::GameApp(gldx::win::Window& window, GameOptions options)
                      ShadingObjectName(shading_.selected),
                      ShadingModeName(ModeFor(shading_, shading_.selected)));
     };
+    input_.onUiKey = [this](gldx::win::Key key, gldx::win::KeyAction action) {
+        return menu_.screen() != Screen::Playing && menu_.HandleKey(key, action);
+    };
+    input_.onPrimaryAction = [this] {
+        if (menu_.screen() == Screen::Playing) return false;
+        const auto fb = window_.FramebufferSize();
+        return menu_.HandleClick(window_.CursorPos(), window_.Size(),
+                                 static_cast<int>(fb.x), static_cast<int>(fb.y));
+    };
+    input_.onUiCursor = [this](gldx::win::Vec2d position) {
+        if (menu_.screen() == Screen::Playing) return;
+        const auto fb = window_.FramebufferSize();
+        menu_.HandleCursor(position, window_.Size(), static_cast<int>(fb.x), static_cast<int>(fb.y));
+    };
+    input_.onEscape = [this] { HandleEscape(); };
+    input_.onCommand = [this](int command) { HandleCommand(command); };
+    menu_.SetActionCallback([this](MenuAction action) { HandleMenuAction(action); });
+    menu_.SetValueActionCallback([this](MenuAction action, float value) {
+        switch (action) {
+            case MenuAction::SetMasterVolume: audio_.SetMasterVolume(value); break;
+            case MenuAction::SetMusicVolume: audio_.SetMusicVolume(value); break;
+            case MenuAction::SetSfxVolume: audio_.SetSfxVolume(value); break;
+            case MenuAction::SetRenderScale: options_.renderScale = value; break;
+            default: break;
+        }
+        UpdateMenuState();
+    });
+    input_.onMouseRelease = [this] { menu_.EndSliderDrag(); };
+    menu_.SetBindings(input_.bindings());
+    input_.onBindingCapture = [this] { return menu_.waitingForKey(); };
+    input_.onUiScroll = [this](float dy) {
+        if (menu_.screen() == Screen::Bindings) {
+            menu_.CycleBindingKey(dy > 0.0f ? 1 : -1);
+            return true;
+        }
+        return false;
+    };
+    zombies_.onPlayerDamage = [this](int amount) { DamagePlayer(amount); };
     world_.SetShadingState(shading_);
+    scene_ = options_.scene;
+    weatherType_ = options_.weather;
     input_.showHud = options_.showHud;
     input_.camera().SetYawPitch(options_.yaw, options_.pitch);
     input_.camera().SetDistance(options_.distance);
 
-    // Stage A starts first. Environment and procedural world creation give the
-    // worker time to decode before Stage B waits for the result below.
     character_.StartLoad(options_.model);
+    audio_.Init("assets/audio");
 
     lightSetup_.sun.direction = glm::normalize(glm::vec3(0.42f, -1.0f, 0.28f));
     lightSetup_.sun.color = glm::vec3(1.0f, 0.91f, 0.76f);
@@ -83,6 +131,25 @@ GameApp::GameApp(gldx::win::Window& window, GameOptions options)
     lightSetup_.fogEnd = 118.0f;
 
     renderer_.Init();
+    if (options_.shadows) {
+        shadowMap_.Init(options_.shadowResolution);
+        auto depth = gldx::ShaderProgram::CreateFromSource(
+            gldx::shaders::kDepthVertex, gldx::shaders::kDepthFragment);
+        if (!depth) {
+            std::fprintf(stderr, "[game] shadow depth shader: %s\n", depth.error().c_str());
+            valid_ = false;
+            return;
+        }
+        depth_ = std::move(*depth);
+        auto instanceDepth = gldx::ShaderProgram::CreateFromSource(
+            gldx::shaders::kInstancedVertex, gldx::shaders::kDepthFragment);
+        if (!instanceDepth) {
+            std::fprintf(stderr, "[game] instanced shadow shader: %s\n", instanceDepth.error().c_str());
+            valid_ = false;
+            return;
+        }
+        instanceDepth_.emplace(std::move(*instanceDepth));
+    }
     auto pbr = gldx::ShaderProgram::CreateFromSource(
         gldx::shaders::kPbrVertex, gldx::shaders::kPbrFragment);
     if (!pbr) {
@@ -93,15 +160,23 @@ GameApp::GameApp(gldx::win::Window& window, GameOptions options)
     pbr_.emplace(std::move(*pbr));
     pbr_->Use();
     pbr_->SetBlockBinding("LightingBlock", gldx::LightBuffer::kBinding);
+    pbr_->SetBlockBinding("ShadowBlock", gldx::CascadedShadowMap::kShadowBinding);
     pbr_->Set("uShadowMap", static_cast<int>(gldx::texunit::shadowArray));
     pbr_->Set("uIrradiance", static_cast<int>(gldx::texunit::irradiance));
     pbr_->Set("uPrefilter", static_cast<int>(gldx::texunit::prefilter));
     pbr_->Set("uBrdfLut", static_cast<int>(gldx::texunit::brdfLut));
 
-    if (!skybox_.Init() || !environment_.Generate(lightSetup_.sun.direction, 256, 32, 256)) {
-        std::fprintf(stderr, "[game] sky/environment initialization failed\n");
+    if (!skybox_.Init()) {
+        std::fprintf(stderr, "[game] skybox initialization failed\n");
         valid_ = false;
         return;
+    }
+    if (!LoadSkyTexture(SceneTime::Day) || !environment_.GenerateFromEquirect(skyImage_)) {
+        if (!environment_.Generate(lightSetup_.sun.direction, 128, 16, 128)) {
+            std::fprintf(stderr, "[game] sky/environment initialization failed\n");
+            valid_ = false;
+            return;
+        }
     }
     if (!post_.Init() || !sprite_.Init()) {
         std::fprintf(stderr, "[game] post/sprite initialization failed\n");
@@ -111,19 +186,28 @@ GameApp::GameApp(gldx::win::Window& window, GameOptions options)
     post_.SetExposure(1.0f);
     lights_.Init();
     white_.Upload(WhitePixel());
-    if (auto loadedFont = font_.LoadSystem(48.0f); !loadedFont) {
+    if (auto loadedFont = font_.LoadSystem(48.0f, kGameTextManifest); !loadedFont) {
         std::fprintf(stderr, "[game] HUD font disabled: %s\n", loadedFont.error().c_str());
     }
-
-    if (!world_.Build(options_.seed, white_)) {
+    if (!menu_.Init()) {
+        std::fprintf(stderr, "[game] menu initialization failed\n");
+        valid_ = false;
+        return;
+    }
+    if (!world_.Build(options_.seed, white_) || !zombies_.Init()) {
         valid_ = false;
         return;
     }
     character_.SetSpawn(glm::vec2(options_.spawnX, options_.spawnZ));
 
+    if (options_.shadows) {
+        renderer_.AddPass(std::make_unique<gldx::ShadowPass>());
+        renderer_.AddPass(std::make_unique<WorldShadowPass>(world_, *instanceDepth_));
+    }
     if (options_.pipeline == RenderPipeline::Hybrid) {
         auto deferred = std::make_unique<DeferredScenePass>(world_, environment_, options_.ssao);
         if (!deferred->Init()) valid_ = false;
+        deferred_ = deferred.get();
         renderer_.AddPass(std::move(deferred));
     } else {
         auto scenePass = std::make_unique<ScenePass>();
@@ -136,36 +220,374 @@ GameApp::GameApp(gldx::win::Window& window, GameOptions options)
     characterPass->SetHybrid(options_.pipeline == RenderPipeline::Hybrid);
     if (!characterPass->ready()) valid_ = false;
     renderer_.AddPass(std::move(characterPass));
+    auto slash = std::make_unique<SlashEffect>();
+    slash_ = slash.get();
+    if (!slash->Init()) valid_ = false;
+    renderer_.AddPass(std::move(slash));
+    auto zombiePass = std::make_unique<ZombiePass>(zombies_, shading_);
+    if (!zombiePass->ready()) valid_ = false;
+    renderer_.AddPass(std::move(zombiePass));
 
     auto waterPass = std::make_unique<Water>(shading_);
     water_ = waterPass.get();
     if (!waterPass->Init(world_.terrain(), environment_)) valid_ = false;
     waterPass->SetEnabled(options_.water);
     renderer_.AddPass(std::move(waterPass));
+    auto weather = std::make_unique<WeatherPass>();
+    weatherPass_ = weather.get();
+    if (!weather->Init()) {
+        std::fprintf(stderr, "[game] weather initialization failed\n");
+        valid_ = false;
+        return;
+    }
+    weatherPass_->SetWeather(weatherType_);
+    renderer_.AddPass(std::move(weather));
     renderer_.AddPass(std::make_unique<gldx::PostProcessPass>());
+    renderer_.AddPass(std::make_unique<ZombieOverlayPass>(zombies_));
     renderer_.AddPass(std::make_unique<GameHudPass>(telemetry_));
+    renderer_.AddPass(std::make_unique<PlayerVitalsPass>(telemetry_));
+    renderer_.AddPass(std::make_unique<MenuPass>(menu_, menuState_));
 
-    // Stage B is completed before the frame clock starts, so load latency never
-    // changes animation phase or a frozen verification frame.
     character_.WaitAndUpload();
+    ResetGame();
     if (!options_.action.empty()) character_.ForceAction(options_.action);
     telemetry_.model = character_.status();
     telemetry_.trees = world_.treeCount();
     telemetry_.rocks = world_.rockCount();
+    SetScreen(options_.forceMenu || !options_.scripted ? Screen::MainMenu : Screen::Playing);
 }
 
 GameApp::~GameApp() {
     window_.OnFrame({});
+    audio_.Shutdown();
+}
+
+void GameApp::SetScreen(Screen screen) {
+    const Screen previous = menu_.screen();
+    if (previous == Screen::Playing && screen != Screen::Playing) {
+        nonPlayingStartedAt_ = latestFrameTime_;
+    } else if (previous != Screen::Playing && screen == Screen::Playing
+               && nonPlayingStartedAt_ >= 0.0) {
+        // Menus and settings freeze simulation. Shift the run epoch by the
+        // paused interval so resuming cannot fast-forward through it.
+        runStartedAt_ += std::max(0.0, latestFrameTime_ - nonPlayingStartedAt_);
+        nonPlayingStartedAt_ = -1.0;
+    }
+    menu_.SetScreen(screen);
+    input_.SetCaptured(screen == Screen::Playing && !options_.scripted);
+    audio_.StartMusic(screen == Screen::Playing
+        ? (character_.swimming() ? "water" : "island") : "menu");
+    UpdateMenuState();
+}
+
+void GameApp::ResetGame() {
+    const glm::vec3 spawn = world_.FindSafeSpawn(
+        glm::vec2(options_.spawnX, options_.spawnZ), 0.34f);
+    if (std::getenv("GLDX_GAME_TRACE")) {
+        std::fprintf(stderr,
+            "[trace] reset spawn=(%.3f, %.3f, %.3f) runStartedAt=%.3f latest=%.3f\n",
+            spawn.x, spawn.y, spawn.z, runStartedAt_, latestFrameTime_);
+    }
+    health_ = 100;
+    spawnInvulnerability_ = 5.0f;
+    regenCooldown_ = 0.0f;
+    regenAccumulator_ = 0.0f;
+    wave_ = 1;
+    nextWaveIn_ = -1.0f;
+    wasSwimming_ = false;
+    swimSfxClock_ = 0.0f;
+    damageFlash_ = 0.0f;
+    simTime_ = 0.0;
+    weatherTime_ = 0.0;
+    runStartedAt_ = latestFrameTime_;
+    nonPlayingStartedAt_ = -1.0;
+    if (std::getenv("GLDX_GAME_TRACE"))
+        std::fprintf(stderr, "[trace] reset complete sim=%.3f run=%.3f\n", simTime_, runStartedAt_);
+    world_.Reset();
+    if (slash_) slash_->Reset();
+    character_.ResetForNewGame(spawn);
+    zombies_.Reset(options_.seed);
+    telemetry_.hits = 0;
+    UpdateMenuState();
+}
+
+void GameApp::DamagePlayer(int amount, bool force) {
+    if (amount <= 0 || health_ <= 0 || (!force && spawnInvulnerability_ > 0.0f)) return;
+    if (std::getenv("GLDX_GAME_TRACE")) {
+        float nearest = 1.0e9f;
+        for (const auto& zombie : zombies_.DebugStates()) {
+            if (zombie.alive) nearest = std::min(nearest, glm::distance(zombie.position, character_.position()));
+        }
+        std::fprintf(stderr,
+            "[trace] damage amount=%d hp=%d->%d sim=%.3f app=%.3f run=%.3f grace=%.3f pos=(%.3f,%.3f,%.3f) nearest=%.3f\n",
+            amount, health_, std::max(0, health_ - amount), simTime_, latestFrameTime_,
+            runStartedAt_, spawnInvulnerability_, character_.position().x,
+            character_.position().y, character_.position().z, nearest);
+    }
+    health_ = std::max(0, health_ - amount);
+    regenCooldown_ = options_.regenDelay;
+    regenAccumulator_ = 0.0f;
+    damageFlash_ = 1.0f;
+    audio_.Play(Sound::Hurt);
+    if (health_ == 0) {
+        audio_.Play(Sound::Defeat);
+        SetScreen(Screen::Defeat);
+    }
+}
+
+void GameApp::HandleEscape() {
+    switch (menu_.screen()) {
+        case Screen::Playing: SetScreen(Screen::Paused); break;
+        case Screen::Paused: SetScreen(Screen::Playing); break;
+        case Screen::Settings:
+        case Screen::Bindings: SetScreen(settingsReturn_); break;
+        case Screen::Victory:
+        case Screen::Defeat: SetScreen(Screen::MainMenu); break;
+        case Screen::MainMenu: window_.Close(); break;
+        default: break;
+    }
+}
+
+void GameApp::HandleMenuAction(MenuAction action) {
+    audio_.Play(Sound::UiClick);
+    auto adjust = [](float value, float delta, float lo, float hi) {
+        return std::clamp(value + delta, lo, hi);
+    };
+    switch (action) {
+        case MenuAction::Start:
+        case MenuAction::Restart: ResetGame(); SetScreen(Screen::Playing); break;
+        case MenuAction::Resume: SetScreen(Screen::Playing); break;
+        case MenuAction::MainMenu: SetScreen(Screen::MainMenu); break;
+        case MenuAction::Quit: window_.Close(); break;
+        case MenuAction::OpenSettings:
+            settingsReturn_ = menu_.screen();
+            SetScreen(Screen::Settings);
+            break;
+        case MenuAction::OpenBindings:
+            settingsReturn_ = menu_.screen();
+            SetScreen(Screen::Bindings);
+            break;
+        case MenuAction::Back: SetScreen(settingsReturn_); break;
+        case MenuAction::ToggleBloom: options_.bloom = !options_.bloom; break;
+        case MenuAction::ToggleSSAO: options_.ssao = !options_.ssao; break;
+        case MenuAction::CycleScene: {
+            scene_ = static_cast<SceneTime>((static_cast<int>(scene_) + 1) % 3);
+            break;
+        }
+        case MenuAction::CycleWeather: {
+            weatherType_ = static_cast<WeatherType>((static_cast<int>(weatherType_) + 1) % 3);
+            if (weatherPass_) weatherPass_->SetWeather(weatherType_);
+            break;
+        }
+        case MenuAction::CycleRenderScale: {
+            const float levels[] = {1.0f, 0.85f, 0.75f, 0.60f};
+            int index = 0;
+            for (int i = 0; i < 4; ++i)
+                if (std::abs(options_.renderScale - levels[i]) < 0.01f) index = i;
+            options_.renderScale = levels[(index + 1) % 4];
+            break;
+        }
+        case MenuAction::CycleShading: {
+            const int next = (ShadingIndex(globalShading_) + 1) % 3;
+            globalShading_ = static_cast<ShadingMode>(next);
+            SetAllModes(shading_, globalShading_);
+            std::fprintf(stderr, "[game] shading all = %s\n", ShadingModeName(globalShading_));
+            break;
+        }
+        case MenuAction::ToggleFxaa: options_.fxaa = !options_.fxaa; break;
+        case MenuAction::ToggleVitals: input_.showVitals = !input_.showVitals; break;
+        case MenuAction::ToggleDebug: input_.showDebug = !input_.showDebug; break;
+        case MenuAction::MasterDown:
+        case MenuAction::MasterUp: {
+            const float delta = action == MenuAction::MasterDown ? -0.1f : 0.1f;
+            audio_.SetMasterVolume(adjust(audio_.masterVolume(), delta, 0.0f, 1.0f));
+            break;
+        }
+        case MenuAction::MusicDown:
+        case MenuAction::MusicUp: {
+            const float delta = action == MenuAction::MusicDown ? -0.1f : 0.1f;
+            audio_.SetMusicVolume(adjust(audio_.musicVolume(), delta, 0.0f, 1.0f));
+            break;
+        }
+        case MenuAction::SfxDown:
+        case MenuAction::SfxUp: {
+            const float delta = action == MenuAction::SfxDown ? -0.1f : 0.1f;
+            audio_.SetSfxVolume(adjust(audio_.sfxVolume(), delta, 0.0f, 1.0f));
+            break;
+        }
+        case MenuAction::SensitivityDown:
+        case MenuAction::SensitivityUp: {
+            const float delta = action == MenuAction::SensitivityDown ? -0.25f : 0.25f;
+            input_.sensitivity = adjust(input_.sensitivity, delta, 0.25f, 3.0f);
+            break;
+        }
+        case MenuAction::RegenRateDown:
+        case MenuAction::RegenRateUp: {
+            const float delta = action == MenuAction::RegenRateDown ? -0.5f : 0.5f;
+            options_.regenRate = adjust(options_.regenRate, delta, 0.0f, 20.0f);
+            break;
+        }
+        case MenuAction::RegenCapDown:
+        case MenuAction::RegenCapUp: {
+            const float delta = action == MenuAction::RegenCapDown ? -5.0f : 5.0f;
+            options_.regenCap = adjust(options_.regenCap, delta, 0.0f, 100.0f);
+            break;
+        }
+        default: break;
+    }
+    UpdateMenuState();
+}
+
+void GameApp::HandleCommand(int command) {
+    switch (command) {
+        case 20: if (menu_.screen() != Screen::Playing) HandleMenuAction(MenuAction::Start); break;
+        case 21:
+            if (menu_.screen() == Screen::Playing) SetScreen(Screen::Paused);
+            else if (menu_.screen() == Screen::Paused) SetScreen(Screen::Playing);
+            break;
+        case 22: HandleMenuAction(MenuAction::OpenSettings); break;
+        case 23: HandleMenuAction(MenuAction::Back); break;
+        case 24: DamagePlayer(health_, true); break;
+        case 25:
+            zombies_.DebugKillAll();
+            break;
+        case 26: DamagePlayer(25, true); break;
+        case 27: HandleMenuAction(MenuAction::Restart); break;
+        case 28: HandleMenuAction(MenuAction::MainMenu); break;
+        case 29: HandleMenuAction(MenuAction::ToggleBloom); break;
+        case 30: HandleMenuAction(MenuAction::ToggleSSAO); break;
+        case 31: HandleMenuAction(MenuAction::ToggleFxaa); break;
+        case 36: HandleMenuAction(MenuAction::ToggleVitals); break;
+        case 37: HandleMenuAction(MenuAction::ToggleDebug); break;
+        case 38: HandleMenuAction(MenuAction::CycleShading); break;
+        case 39: HandleMenuAction(MenuAction::CycleRenderScale); break;
+        case 40: HandleMenuAction(MenuAction::OpenBindings); break;
+        case 41: menu_.CycleBindingKey(1); break;
+        case 42: menu_.CycleBindingKey(-1); break;
+        case 43: menu_.HandleKey(gldx::win::Key::Enter, gldx::win::KeyAction::Press); break;
+        case 44: menu_.HandleKey(gldx::win::Key::K, gldx::win::KeyAction::Press); break;
+        case 45: menu_.HandleKey(gldx::win::Key::Space, gldx::win::KeyAction::Press); break;
+        case 46: HandleMenuAction(MenuAction::CycleScene); break;
+        case 47: HandleMenuAction(MenuAction::CycleWeather); break;
+        case 48:
+            if (menu_.screen() == Screen::Bindings) menu_.CycleBindingKey(1);
+            break;
+        case 49:
+            if (menu_.screen() == Screen::Bindings) menu_.CycleBindingKey(-1);
+            break;
+        case 32:
+            DamagePlayer(health_, true);
+            HandleMenuAction(MenuAction::Restart);
+            break;
+        default: break;
+    }
+}
+
+void GameApp::UpdateMenuState() {
+    menuState_.bloom = options_.bloom;
+    menuState_.ssao = options_.ssao;
+    menuState_.fxaa = options_.fxaa;
+    menuState_.showVitals = input_.showVitals;
+    menuState_.showDebug = input_.showDebug;
+    menuState_.shading = ShadingIndex(globalShading_);
+    menuState_.renderScale = options_.renderScale;
+    menuState_.scene = static_cast<int>(scene_);
+    menuState_.weather = static_cast<int>(weatherType_);
+    menuState_.master = audio_.masterVolume();
+    menuState_.music = audio_.musicVolume();
+    menuState_.sfx = audio_.sfxVolume();
+    menuState_.sensitivity = input_.sensitivity;
+    menuState_.regenRate = options_.regenRate;
+    menuState_.regenCap = options_.regenCap;
+    menuState_.regenDelay = options_.regenDelay;
+    menuState_.kills = zombies_.killCount();
+    menuState_.totalEnemies = zombies_.totalCount();
+    menuState_.health = health_;
+    menuState_.elapsed = simTime_;
 }
 
 void GameApp::UpdateFixed(float dt, const CharacterIntent& intent) {
+    if (std::getenv("GLDX_GAME_TRACE") && simTime_ < dt * 1.5f)
+        std::fprintf(stderr, "[trace] first fixed sim=%.3f app=%.3f run=%.3f grace=%.3f\n",
+                     simTime_, latestFrameTime_, runStartedAt_, spawnInvulnerability_);
     simTime_ += dt;
-    character_.Update(world_, intent, dt, simTime_);
-    if (character_.ConsumeAttackHit()) {
-        if (world_.Attack(character_.position(), character_.forward()))
-            std::fprintf(stderr, "[game] target hit %d\n", world_.hitCount());
+    spawnInvulnerability_ = std::max(0.0f, spawnInvulnerability_ - dt);
+    damageFlash_ = std::max(0.0f, damageFlash_ - dt * 3.0f);
+    regenCooldown_ = std::max(0.0f, regenCooldown_ - dt);
+    if (regenCooldown_ <= 0.0f && health_ > 0 && health_ < options_.regenCap
+        && options_.regenRate > 0.0f) {
+        regenAccumulator_ += options_.regenRate * dt;
+        const int amount = static_cast<int>(regenAccumulator_);
+        if (amount > 0) {
+            health_ = std::min(options_.regenCap, static_cast<float>(health_ + amount));
+            regenAccumulator_ -= static_cast<float>(amount);
+        }
     }
+    glm::vec3 attackDirection(0.0f, 0.0f, -1.0f);
+    if (intent.attackPressed) {
+        attackDirection = input_.camera().target() - input_.camera().eye();
+        attackDirection.y = std::clamp(attackDirection.y, -0.75f, 0.75f);
+        if (glm::dot(attackDirection, attackDirection) > 1.0e-8f)
+            attackDirection = glm::normalize(attackDirection);
+        character_.AimAt(attackDirection);
+        if (std::getenv("GLDX_GAME_TRACE")) {
+            const auto& orbit = input_.camera();
+            std::fprintf(stderr,
+                "[trace] orbit yaw=%.3f pitch=%.3f eye=(%.3f,%.3f,%.3f) target=(%.3f,%.3f,%.3f)\n",
+                orbit.yaw(), orbit.pitch(), orbit.eye().x, orbit.eye().y, orbit.eye().z,
+                orbit.target().x, orbit.target().y, orbit.target().z);
+        }
+        if (std::getenv("GLDX_GAME_TRACE")) {
+            std::fprintf(stderr,
+                "[trace] attack direction=(%.3f,%.3f,%.3f) character forward=(%.3f,%.3f,%.3f)\n",
+                attackDirection.x, attackDirection.y, attackDirection.z,
+                character_.forward().x, character_.forward().y, character_.forward().z);
+        }
+        audio_.Play(Sound::Attack);
+    }
+    character_.Update(world_, intent, dt, simTime_);
+    if (intent.attackPressed && slash_)
+        slash_->Trigger(character_.position(), attackDirection);
+
+    const bool swimming = character_.swimming();
+    if (swimming != wasSwimming_) {
+        audio_.Play(swimming ? Sound::SplashEnter : Sound::SplashExit);
+        audio_.StartMusic(swimming ? "water" : "island");
+        wasSwimming_ = swimming;
+        swimSfxClock_ = 0.0f;
+    }
+    if (swimming && glm::length(intent.move) > 0.05f) {
+        swimSfxClock_ += dt;
+        if (swimSfxClock_ >= 1.1f) {
+            audio_.Play(Sound::SwimStroke);
+            swimSfxClock_ = 0.0f;
+        }
+    } else {
+        swimSfxClock_ = 0.0f;
+    }
+
+    const int oldKills = zombies_.killCount();
+    const SlashHit hit = slash_ ? slash_->Update(dt, zombies_, world_) : SlashHit{};
+    if (hit.enemy || hit.target) audio_.Play(Sound::Hit);
+    if (zombies_.killCount() > oldKills) audio_.Play(Sound::EnemyDown);
+    if (hit.target) std::fprintf(stderr, "[game] target hit %d\n", world_.hitCount());
+    zombies_.Update(world_, character_, dt, simTime_);
     world_.Update(dt, simTime_);
+    if (zombies_.totalCount() > 0 && zombies_.aliveCount() == 0 && nextWaveIn_ < 0.0f) {
+        nextWaveIn_ = 3.0f;
+        audio_.Play(Sound::Victory);
+        std::fprintf(stderr, "[game] wave %d cleared; next wave in 3s\n", wave_);
+    }
+    if (nextWaveIn_ >= 0.0f) {
+        nextWaveIn_ -= dt;
+        if (nextWaveIn_ <= 0.0f) {
+            ++wave_;
+            zombies_.StartWave(options_.seed + static_cast<std::uint32_t>(wave_) * 0x9e3779b9u);
+            nextWaveIn_ = -1.0f;
+            std::fprintf(stderr, "[game] wave %d incoming (%d total kills)\n",
+                         wave_, zombies_.killCount());
+        }
+    }
 }
 
 void GameApp::UpdateCamera(int fbWidth, int fbHeight) {
@@ -183,7 +605,6 @@ void GameApp::UpdateCamera(int fbWidth, int fbHeight) {
         eye.y = clearance;
         camera.LookAt(eye, target, glm::vec3(0.0f, 1.0f, 0.0f));
     }
-
     if (camera.Position().y < Terrain::kWaterLevel) {
         lightSetup_.fogColor = glm::vec3(0.018f, 0.13f, 0.16f);
         lightSetup_.fogStart = 0.8f;
@@ -193,19 +614,115 @@ void GameApp::UpdateCamera(int fbWidth, int fbHeight) {
         lightSetup_.fogStart = 48.0f;
         lightSetup_.fogEnd = 118.0f;
     }
+}
+
+bool GameApp::LoadSkyTexture(SceneTime scene) {
+    const char* filename = "卡通动漫天空盒三渲二HDRI贴图Skybox 03_爱给网_aigei_com.png";
+    if (scene == SceneTime::Sunset)
+        filename = "卡通动漫天空盒三渲二HDRI贴图Skybox 05b_爱给网_aigei_com.png";
+    else if (scene == SceneTime::Night)
+        filename = "卡通动漫天空盒三渲二HDRI贴图Skybox 09_爱给网_aigei_com.png";
+    const std::string path = std::string("src/assets/skybox/") + filename;
+    auto image = gldx::LoadImageToDesc(path, 4);
+    if (!image) {
+        std::fprintf(stderr, "[game] sky image unavailable: %s (%s)\n",
+                     path.c_str(), image.error().c_str());
+        return false;
+    }
+    image->srgb = true; // decode the PNG into linear light before ACES + gamma
+    skyImage_.Upload(*image);
+    if (std::getenv("GLDX_GAME_TRACE"))
+        std::fprintf(stderr, "[trace] sky image %s\n", path.c_str());
+    return skyImage_.valid();
+}
+
+void GameApp::UpdateEnvironment() {
+    switch (scene_) {
+        case SceneTime::Day:
+            lightSetup_.sun.direction = glm::normalize(glm::vec3(0.42f, -1.0f, 0.28f));
+            lightSetup_.sun.color = glm::vec3(1.0f, 0.91f, 0.76f);
+            lightSetup_.sun.intensity = 3.1f;
+            lightSetup_.ambient = glm::vec3(0.18f, 0.22f, 0.28f);
+            lightSetup_.fogColor = glm::vec3(0.34f, 0.48f, 0.62f);
+            lightSetup_.fogStart = 48.0f;
+            lightSetup_.fogEnd = 118.0f;
+            break;
+        case SceneTime::Sunset:
+            lightSetup_.sun.direction = glm::normalize(glm::vec3(0.72f, -0.48f, 0.24f));
+            lightSetup_.sun.color = glm::vec3(1.0f, 0.52f, 0.30f);
+            lightSetup_.sun.intensity = 1.8f;
+            lightSetup_.ambient = glm::vec3(0.16f, 0.16f, 0.22f);
+            lightSetup_.fogColor = glm::vec3(0.35f, 0.30f, 0.34f);
+            lightSetup_.fogStart = 34.0f;
+            lightSetup_.fogEnd = 104.0f;
+            break;
+        case SceneTime::Night:
+            lightSetup_.sun.direction = glm::normalize(glm::vec3(-0.25f, -0.85f, 0.15f));
+            lightSetup_.sun.color = glm::vec3(0.32f, 0.46f, 0.82f);
+            lightSetup_.sun.intensity = 0.55f;
+            lightSetup_.ambient = glm::vec3(0.035f, 0.05f, 0.11f);
+            lightSetup_.fogColor = glm::vec3(0.035f, 0.06f, 0.13f);
+            lightSetup_.fogStart = 24.0f;
+            lightSetup_.fogEnd = 92.0f;
+            break;
+        default: break;
+    }
+    if (weatherType_ == WeatherType::Rain) {
+        lightSetup_.fogColor = glm::mix(lightSetup_.fogColor, glm::vec3(0.24f, 0.32f, 0.42f), 0.28f);
+        lightSetup_.fogEnd *= 0.82f;
+    } else if (weatherType_ == WeatherType::Snow) {
+        lightSetup_.fogColor = glm::mix(lightSetup_.fogColor, glm::vec3(0.72f, 0.80f, 0.92f), 0.28f);
+        lightSetup_.fogEnd *= 0.82f;
+    }
+    const auto& camera = input_.camera().camera();
+    if (camera.Position().y < Terrain::kWaterLevel) {
+        lightSetup_.fogColor = glm::vec3(0.018f, 0.13f, 0.16f);
+        lightSetup_.fogStart = 0.8f;
+        lightSetup_.fogEnd = 20.0f;
+    }
+    lightSetup_.points = world_.UpdateLamps(scene_ == SceneTime::Night
+        ? LampMode::Night : (scene_ == SceneTime::Sunset ? LampMode::Dusk : LampMode::Off));
+    if (menu_.screen() == Screen::Playing && !character_.swimming()) {
+        if (weatherType_ == WeatherType::Rain) audio_.StartMusic("rain");
+        else if (weatherType_ == WeatherType::Snow) audio_.StartMusic("snow");
+        else audio_.StartMusic(scene_ == SceneTime::Night ? "wind" : "island");
+    }
+    if (scene_ != lastEnvironmentScene_ && std::getenv("GLDX_GAME_TRACE")) {
+        std::fprintf(stderr, "[trace] scene=%d lamps=%zu range=%.1f intensity=%.1f\n",
+                     static_cast<int>(scene_), lightSetup_.points.size(),
+                     lightSetup_.points.empty() ? 0.0f : lightSetup_.points.front().range,
+                     lightSetup_.points.empty() ? 0.0f : lightSetup_.points.front().intensity);
+    }
+    if (scene_ != lastEnvironmentScene_) {
+        if (!LoadSkyTexture(scene_) || !environment_.GenerateFromEquirect(skyImage_)) {
+            environment_.Generate(lightSetup_.sun.direction, 128, 16, 128);
+        }
+        lastEnvironmentScene_ = scene_;
+    }
     lights_.Update(lightSetup_, camera.Position());
 }
 
 void GameApp::OnFrame(gldx::win::FrameInfo& info) {
+    static const bool profile = std::getenv("GLDX_PROFILE") != nullptr;
+    const auto profileStart = profile ? std::chrono::steady_clock::now()
+                                      : std::chrono::steady_clock::time_point{};
     constexpr double kStep = 1.0 / 120.0;
+    latestFrameTime_ = static_cast<double>(info.time);
+    // info.time belongs to App::Run, not to this run. ResetGame moves the
+    // epoch, so starting/restarting never simulates the menu interval at once.
+    // simTime_ is elapsed simulation time for this run, not App uptime.
+    // Both menu time and pause time are excluded from the target.
+    const double elapsed = std::max(0.0, latestFrameTime_ - runStartedAt_);
     const double targetTime = options_.freezeAt > 0.0
-        ? std::min(static_cast<double>(info.time), options_.freezeAt)
-        : static_cast<double>(info.time);
+        ? std::min(elapsed, options_.freezeAt) : elapsed;
 
+    // Compute the real orbit eye/target before any fixed-step attack. Rendering
+    // updates it again after simulation below.
+    UpdateCamera(info.fbWidth, info.fbHeight);
     input_.PumpScripted(info.time);
     CharacterIntent intent = input_.ReadIntent(window_);
     bool consumeEdges = false;
-    while (simTime_ + kStep <= targetTime + 1e-9) {
+    while (menu_.screen() == Screen::Playing && simTime_ + kStep <= targetTime + 1e-9) {
         UpdateFixed(static_cast<float>(kStep), intent);
         if (!consumeEdges) {
             input_.ClearActionEdges();
@@ -214,10 +731,14 @@ void GameApp::OnFrame(gldx::win::FrameInfo& info) {
             consumeEdges = true;
         }
     }
+    if (menu_.screen() != Screen::Playing) input_.ClearActionEdges();
 
     UpdateCamera(info.fbWidth, info.fbHeight);
+    UpdateEnvironment();
     water_->SetTime(simTime_);
     water_->SetEnabled(options_.water);
+    if (deferred_) deferred_->SetSsaoEnabled(options_.ssao);
+    UpdateMenuState();
 
     auto& camera = input_.camera().camera();
     world_.ApplyShading();
@@ -229,6 +750,10 @@ void GameApp::OnFrame(gldx::win::FrameInfo& info) {
     frame.lights = &lights_;
     frame.pbr = pbr_ ? &*pbr_ : nullptr;
     frame.lightSetup = lightSetup_;
+    frame.shadow.enabled = options_.shadows;
+    frame.shadow.map = &shadowMap_;
+    frame.shadow.depth = depth_ ? &*depth_ : nullptr;
+    frame.shadow.sunToward = -lightSetup_.sun.direction;
     frame.sky.box = &skybox_;
     frame.sky.env = &environment_;
     frame.ibl.enabled = environment_.valid();
@@ -237,9 +762,11 @@ void GameApp::OnFrame(gldx::win::FrameInfo& info) {
     frame.useBloom = options_.bloom;
     frame.bloomStrength = options_.bloomStrength;
     frame.bloomThreshold = options_.bloomThreshold;
-    frame.bloomIterations = 4;
+    frame.bloomIterations = 1;
     frame.fbWidth = info.fbWidth;
     frame.fbHeight = info.fbHeight;
+    frame.renderWidth = std::max(1, static_cast<int>(info.fbWidth * options_.renderScale));
+    frame.renderHeight = std::max(1, static_cast<int>(info.fbHeight * options_.renderScale));
     frame.smoothedFps = info.smoothedFps;
     frame.overlay.sprite = &sprite_;
     frame.overlay.font = &font_;
@@ -251,6 +778,7 @@ void GameApp::OnFrame(gldx::win::FrameInfo& info) {
         {ShadingObject::Terrain, ShadingObject::Trees, ShadingObject::Rocks, ShadingObject::Target0});
     telemetry_.shadingLines[1] = CompactShadingLine(shading_,
         {ShadingObject::Target1, ShadingObject::Target2, ShadingObject::Character, ShadingObject::Water});
+    telemetry_.shadingLines[2] = CompactShadingLine(shading_, {ShadingObject::Enemies});
     telemetry_.action = character_.actionName();
     telemetry_.model = character_.status();
     telemetry_.position = character_.position();
@@ -264,10 +792,23 @@ void GameApp::OnFrame(gldx::win::FrameInfo& info) {
     telemetry_.fxaa = options_.fxaa;
     telemetry_.collisions = character_.collisionCount();
     telemetry_.hits = world_.hitCount();
+    telemetry_.health = health_;
+    telemetry_.kills = zombies_.killCount();
+    telemetry_.totalEnemies = zombies_.totalCount();
+    telemetry_.wave = wave_;
+    telemetry_.nextWaveIn = nextWaveIn_;
+    telemetry_.damageFlash = damageFlash_;
     telemetry_.grounded = character_.grounded();
     telemetry_.swimming = character_.swimming();
     telemetry_.captured = input_.captured();
-    telemetry_.showHud = input_.showHud && options_.showHud;
+    telemetry_.showHud = input_.showHud && options_.showHud && menu_.screen() == Screen::Playing;
+    telemetry_.showVitals = input_.showVitals;
+    telemetry_.showDebug = input_.showDebug;
+    // Every presented frame must be complete. Skipping a render but still
+    // swapping the back buffer causes blank/old-frame flicker on some drivers.
+    const float weatherDt = std::max(0.0f, static_cast<float>(simTime_ - weatherTime_));
+    weatherTime_ = simTime_;
+    weatherPass_->Update(weatherDt, camera.Position());
     renderer_.Render(frame);
 
     if (!options_.snapshot.empty() && !snapped_ && info.time >= options_.snapAt) {
@@ -278,6 +819,18 @@ void GameApp::OnFrame(gldx::win::FrameInfo& info) {
             std::fprintf(stderr, "[game] snapshot failed: %s\n", options_.snapshot.c_str());
         window_.Close();
     }
+    if (profile) {
+        static int frames = 0;
+        static double cpuMs = 0.0;
+        cpuMs += std::chrono::duration<double, std::milli>(
+            std::chrono::steady_clock::now() - profileStart).count();
+        if (++frames == 120) {
+            std::fprintf(stderr, "[profile] frame cpu %.2f ms | smoothed fps %.1f | screen %d\n",
+                         cpuMs / frames, info.smoothedFps, static_cast<int>(menu_.screen()));
+            frames = 0;
+            cpuMs = 0.0;
+        }
+    }
 }
 
 int GameApp::Run() {
@@ -285,10 +838,13 @@ int GameApp::Run() {
     window_.OnFrame([this](gldx::win::FrameInfo& info) { OnFrame(info); });
     const int result = gldx::win::App::Get().Run({options_.quitAfter});
     std::fprintf(stderr,
-                 "[game] final action=%s pos=(%.3f, %.3f, %.3f) ground=%.3f water=%.3f collisions=%d hits=%d\n",
+                 "[game] final action=%s pos=(%.3f, %.3f, %.3f) ground=%.3f water=%.3f collisions=%d hits=%d hp=%d kills=%d/%d\n",
                  telemetry_.action.c_str(), telemetry_.position.x, telemetry_.position.y,
                  telemetry_.position.z, telemetry_.ground, telemetry_.waterDepth,
-                 telemetry_.collisions, telemetry_.hits);
+                 telemetry_.collisions, telemetry_.hits, health_, zombies_.killCount(), zombies_.totalCount());
+    if (std::getenv("GLDX_GAME_TRACE"))
+        std::fprintf(stderr, "[trace] final sim=%.3f app=%.3f run=%.3f\n",
+                     simTime_, latestFrameTime_, runStartedAt_);
     return result;
 }
 

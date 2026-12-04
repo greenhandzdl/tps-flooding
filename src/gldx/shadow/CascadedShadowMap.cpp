@@ -123,6 +123,16 @@ void CascadedShadowMap::Update(const Camera& camera, const glm::vec3& sunDirecti
             glm::ortho(-radius, radius, -radius, radius, 0.1f, 2.5f * radius);
 
         data_.lightMat[i] = lightProj * lightView;
+        if (std::getenv("GLDX_SHADOW_TRACE") && i == 0) {
+            static bool printed = false;
+            if (!printed) {
+                printed = true;
+                const glm::vec4 p = data_.lightMat[i] * glm::vec4(0.0f, 5.026f, 8.0f, 1.0f);
+                std::fprintf(stderr,
+                    "[shadow] cascade 0 radius=%.3f split=%.3f light z=%.4f w=%.4f\n",
+                    radius, dFar, p.z / p.w, p.w);
+            }
+        }
         data_.cascadeSplits[i] = dFar;
         data_.params.y = texelSize;
     }
@@ -136,14 +146,36 @@ void CascadedShadowMap::BeginCascade(int cascade) {
     // Re-point the depth attachment at this cascade layer.
     glFramebufferTextureLayer(GL_FRAMEBUFFER, GL_DEPTH_ATTACHMENT, depthArray_.id(), 0, cascade);
     glViewport(0, 0, resolution_, resolution_);
+    if (std::getenv("GLDX_SHADOW_TRACE")) {
+        static bool checked = false;
+        if (!checked) {
+            checked = true;
+            std::fprintf(stderr, "[shadow] fbo complete=%d error=0x%x\n",
+                         fbo_.CheckComplete() ? 1 : 0, glGetError());
+        }
+    }
+    // Depth writes must be enabled before clearing as well as before drawing:
+    // the previous HUD leaves them disabled, otherwise glClear is a no-op and
+    // the shadow map retains its initial zero depth.
+    glDepthMask(GL_TRUE);
     glClearDepth(1.0f);
     glClear(GL_DEPTH_BUFFER_BIT);
+    if (std::getenv("GLDX_SHADOW_TRACE")) {
+        static bool checked = false;
+        if (!checked && cascade == 0) {
+            checked = true;
+            float depth = -1.0f;
+            glReadPixels(resolution_ / 2, resolution_ / 2, 1, 1,
+                         GL_DEPTH_COMPONENT, GL_FLOAT, &depth);
+            std::fprintf(stderr, "[shadow] cascade 0 depth after clear=%.3f error=0x%x\n",
+                         depth, glGetError());
+        }
+    }
     // The shadow pass is the first pass of the frame, but the HUD/sprite/debug
     // passes at the end of the *previous* frame leave GL_DEPTH_TEST disabled and
     // never restore it. Depth writes during rasterisation require the test to be
     // enabled, so this pass must set its own state or the map stays empty.
     glEnable(GL_DEPTH_TEST);
-    glDepthMask(GL_TRUE);
     glDepthFunc(GL_LESS);
     glEnable(GL_DEPTH_CLAMP);
     glEnable(GL_POLYGON_OFFSET_FILL);
@@ -164,6 +196,29 @@ void CascadedShadowMap::EndCascade() {
 
 void CascadedShadowMap::Upload() {
     RenderContext::AssertRenderThread("CascadedShadowMap::Upload");
+    if (std::getenv("GLDX_SHADOW_TRACE")) {
+        static bool dumped = false;
+        if (!dumped) {
+            dumped = true;
+            for (int layer = 0; layer < kCascadeCount; ++layer) {
+                std::vector<float> pixels(static_cast<std::size_t>(resolution_) * resolution_);
+                fbo_.BindRead();
+                glFramebufferTextureLayer(GL_READ_FRAMEBUFFER, GL_DEPTH_ATTACHMENT,
+                                          depthArray_.id(), 0, layer);
+                glReadPixels(0, 0, resolution_, resolution_, GL_DEPTH_COMPONENT,
+                             GL_FLOAT, pixels.data());
+                const GLenum error = glGetError();
+                float minimum = 1.0f;
+                std::size_t covered = 0;
+                for (const float value : pixels) {
+                    minimum = std::min(minimum, value);
+                    covered += value < 0.9999f ? 1 : 0;
+                }
+                std::fprintf(stderr, "[shadow] cascade %d min=%.5f covered=%zu error=0x%x\n",
+                             layer, minimum, covered, error);
+            }
+        }
+    }
     shadowUbo_.Replace(data_);
 }
 

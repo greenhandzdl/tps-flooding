@@ -68,6 +68,48 @@ gldx::MeshData MakeRockGeometry() {
     return result;
 }
 
+gldx::MeshData MakeCylinder(float bottomRadius, float topRadius, float height, int segments) {
+    gldx::MeshData data;
+    const float half = height * 0.5f;
+    for (int i = 0; i < segments; ++i) {
+        const float angle = static_cast<float>(i) * 6.28318530718f / segments;
+        const float c = std::cos(angle), s = std::sin(angle);
+        for (int ring = 0; ring < 2; ++ring) {
+            const float radius = ring == 0 ? bottomRadius : topRadius;
+            gldx::Vertex v;
+            v.position = glm::vec3(c * radius, ring == 0 ? -half : half, s * radius);
+            v.normal = glm::normalize(glm::vec3(c, (bottomRadius - topRadius) / height, s));
+            v.uv = glm::vec2(static_cast<float>(i) / segments, static_cast<float>(ring));
+            data.vertices.push_back(v);
+        }
+    }
+    for (int i = 0; i < segments; ++i) {
+        const std::uint32_t next = (i + 1) % segments;
+        data.indices.insert(data.indices.end(), {
+            static_cast<std::uint32_t>(i * 2), static_cast<std::uint32_t>(i * 2 + 1),
+            static_cast<std::uint32_t>(next * 2), static_cast<std::uint32_t>(next * 2),
+            static_cast<std::uint32_t>(i * 2 + 1), static_cast<std::uint32_t>(next * 2 + 1)});
+    }
+    const std::uint32_t bottomCenter = static_cast<std::uint32_t>(data.vertices.size());
+    gldx::Vertex bottom;
+    bottom.position = glm::vec3(0.0f, -half, 0.0f);
+    bottom.normal = glm::vec3(0.0f, -1.0f, 0.0f);
+    data.vertices.push_back(bottom);
+    const std::uint32_t topCenter = static_cast<std::uint32_t>(data.vertices.size());
+    gldx::Vertex top;
+    top.position = glm::vec3(0.0f, half, 0.0f);
+    top.normal = glm::vec3(0.0f, 1.0f, 0.0f);
+    data.vertices.push_back(top);
+    for (int i = 0; i < segments; ++i) {
+        const std::uint32_t next = (i + 1) % segments;
+        data.indices.insert(data.indices.end(), {bottomCenter,
+            static_cast<std::uint32_t>(i * 2), static_cast<std::uint32_t>(next * 2)});
+        data.indices.insert(data.indices.end(), {topCenter,
+            static_cast<std::uint32_t>(next * 2 + 1), static_cast<std::uint32_t>(i * 2 + 1)});
+    }
+    return data;
+}
+
 } // namespace
 
 bool World::Build(std::uint32_t seed, const gldx::Texture2D& placeholder) {
@@ -103,6 +145,7 @@ bool World::Build(std::uint32_t seed, const gldx::Texture2D& placeholder) {
 
     BuildVegetation(seed);
     BuildTargets();
+    BuildLamps();
     ApplyShading();
     scene_.Update();
     std::fprintf(stderr, "[game] terrain: %d x %d cells, height %.2f .. %.2f m; %zu trees, %zu rocks\n",
@@ -193,6 +236,78 @@ void World::BuildTargets() {
     }
 }
 
+void World::Reset() {
+    hitCount_ = 0;
+    for (auto& target : targets_) {
+        target.flash = 0.0f;
+        target.material->baseColor = glm::vec4(0.95f, 0.52f, 0.12f, 1.0f);
+        target.node->local().scale = glm::vec3(0.46f);
+        target.node->local().rotation = glm::quat{};
+    }
+    scene_.Update();
+}
+
+void World::BuildLamps() {
+    const glm::vec2 positions[] = {
+        {-5.0f, 2.0f}, {5.0f, 0.0f}, {-9.0f, -5.0f},
+        {9.0f, -6.0f}, {-12.0f, 10.0f}, {12.0f, 11.0f}
+    };
+    lampPoleMesh_.Upload(MakeCylinder(0.065f, 0.045f, 2.20f, 12));
+    lampArmMesh_.Upload(MakeCylinder(0.045f, 0.045f, 0.65f, 10));
+    lampShadeMesh_.Upload(MakeCylinder(0.36f, 0.20f, 0.18f, 16));
+    lampBulbMesh_.Upload(gldx::GeometryFactory::Sphere(1.0f, 16, 10));
+    lampPoleMaterial_.baseColor = glm::vec4(0.045f, 0.060f, 0.080f, 1.0f);
+    lampPoleMaterial_.metallic = 0.65f;
+    lampPoleMaterial_.roughness = 0.38f;
+    lampPoleMaterial_.placeholder = terrainMaterial_.placeholder;
+    lampBulbMaterial_.baseColor = glm::vec4(0.06f, 0.08f, 0.12f, 1.0f);
+    lampBulbMaterial_.roughness = 0.25f;
+    lampBulbMaterial_.placeholder = terrainMaterial_.placeholder;
+    for (const auto& xz : positions) {
+        const float ground = terrain_.HeightAt(xz.x, xz.y);
+        const float direction = (lamps_.size() % 2 == 0) ? 1.0f : -1.0f;
+        Lamp lamp;
+        lamp.position = glm::vec3(xz.x + direction * 0.55f, ground + 2.18f, xz.y);
+        lamp.pole = &scene_.CreateRoot();
+        lamp.pole->SetRenderable(&lampPoleMesh_, &lampPoleMaterial_);
+        lamp.pole->local().translation = glm::vec3(xz.x, ground + 1.10f, xz.y);
+        lamp.pole->castsShadow = true;
+        lamp.arm = &scene_.CreateRoot();
+        lamp.arm->SetRenderable(&lampArmMesh_, &lampPoleMaterial_);
+        lamp.arm->local().translation = glm::vec3(xz.x + direction * 0.28f, ground + 2.20f, xz.y);
+        lamp.arm->local().rotation = glm::angleAxis(direction * 1.5707963f, glm::vec3(0.0f, 0.0f, 1.0f));
+        lamp.arm->castsShadow = true;
+        lamp.shade = &scene_.CreateRoot();
+        lamp.shade->SetRenderable(&lampShadeMesh_, &lampPoleMaterial_);
+        lamp.shade->local().translation = glm::vec3(xz.x + direction * 0.55f, ground + 2.20f, xz.y);
+        lamp.shade->castsShadow = true;
+        lamp.bulb = &scene_.CreateRoot();
+        lamp.bulb->SetRenderable(&lampBulbMesh_, &lampBulbMaterial_);
+        lamp.bulb->local().translation = lamp.position;
+        lamp.bulb->local().scale = glm::vec3(0.16f, 0.12f, 0.16f);
+        lamp.bulb->castsShadow = false;
+        lamp.bulb->visible = false;
+        lamps_.push_back(lamp);
+    }
+}
+
+std::vector<gldx::PointLight> World::UpdateLamps(LampMode mode) {
+    std::vector<gldx::PointLight> lights;
+    const bool visible = mode != LampMode::Off;
+    lampBulbMaterial_.baseColor = mode == LampMode::Night
+        ? glm::vec4(5.0f, 2.6f, 1.1f, 1.0f)
+        : (mode == LampMode::Dusk ? glm::vec4(2.0f, 1.0f, 0.4f, 1.0f)
+                                 : glm::vec4(0.06f, 0.08f, 0.12f, 1.0f));
+    for (const auto& lamp : lamps_) {
+        lamp.bulb->visible = visible;
+        if (!visible) continue;
+        lights.push_back({lamp.position, 18.0f,
+                          glm::vec3(1.0f, 0.55f, 0.20f),
+                          mode == LampMode::Night ? 6.0f : 2.0f});
+    }
+    return lights;
+}
+
 void World::ApplyShading() {
     if (!shading_) return;
     if (terrainNode_) terrainNode_->shading = ModeFor(*shading_, ShadingObject::Terrain);
@@ -268,6 +383,29 @@ float World::GroundHeightAt(float x, float z, float feetY) const noexcept {
     return result;
 }
 
+glm::vec3 World::FindSafeSpawn(glm::vec2 preferred, float radius) const {
+    const glm::vec2 clamped(std::clamp(preferred.x, -60.0f, 60.0f),
+                            std::clamp(preferred.y, -60.0f, 60.0f));
+    constexpr float kTau = 6.28318530718f;
+    for (int ring = 0; ring <= 24; ++ring) {
+        const int steps = ring == 0 ? 1 : 32;
+        for (int step = 0; step < steps; ++step) {
+            const float angle = static_cast<float>(step) * kTau / static_cast<float>(steps);
+            const glm::vec2 candidate = clamped + glm::vec2(std::cos(angle), std::sin(angle))
+                * static_cast<float>(ring);
+            const float terrain = terrain_.HeightAt(candidate.x, candidate.y);
+            if (terrain <= Terrain::kWaterLevel + 0.55f) continue;
+            const auto resolved = ResolveMovement(candidate, glm::vec2(0.0f), radius, terrain, true);
+            if (glm::distance(resolved.position, candidate) > 1.0e-4f) continue;
+            const float ground = GroundHeightAt(candidate.x, candidate.y, terrain);
+            if (ground > Terrain::kWaterLevel + 0.20f)
+                return glm::vec3(candidate.x, ground, candidate.y);
+        }
+    }
+    // The authored opening point is the final deterministic fallback.
+    return glm::vec3(0.0f, GroundHeightAt(0.0f, 8.0f, 0.0f), 8.0f);
+}
+
 MoveResult World::ResolveMovement(glm::vec2 current, glm::vec2 delta, float radius,
                                   float feetY, bool grounded) const {
     MoveResult result;
@@ -336,6 +474,19 @@ MoveResult World::ResolveMovement(glm::vec2 current, glm::vec2 delta, float radi
     return result;
 }
 
+bool World::AttackProjectile(const glm::vec3& center, float radius) {
+    for (auto& target : targets_) {
+        if (target.flash > 0.0f) continue;
+        const glm::vec2 offset(center.x - target.position.x, center.z - target.position.z);
+        if (glm::length(offset) > radius + 0.48f
+            || std::abs(center.y - target.position.y) > 1.20f) continue;
+        target.flash = 0.65f;
+        ++hitCount_;
+        return true;
+    }
+    return false;
+}
+
 bool World::Attack(const glm::vec3& origin, const glm::vec3& forward) {
     bool hit = false;
     for (auto& target : targets_) {
@@ -369,6 +520,17 @@ void World::DrawInstancesGBuffer(const gldx::ShaderProgram& program,
     };
     draw(trees_, ShadingObject::Trees);
     draw(rocks_, ShadingObject::Rocks);
+}
+
+void World::DrawInstancesDepth(const gldx::ShaderProgram& program) const {
+    gldx::RenderContext::AssertRenderThread("World::DrawInstancesDepth");
+    glEnable(GL_DEPTH_TEST);
+    glDepthMask(GL_TRUE);
+    glDisable(GL_BLEND);
+    glEnable(GL_CULL_FACE);
+    program.Use();
+    if (trees_.valid()) trees_.Draw();
+    if (rocks_.valid()) rocks_.Draw();
 }
 
 void World::DrawInstances(gldx::RenderFrame& frame) const {

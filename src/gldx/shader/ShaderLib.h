@@ -20,6 +20,8 @@
 
 #include <glad/gl.h>
 
+#include "gldx/shader/ToonShaders.h"
+
 #include <string>
 
 namespace gldx::shaders {
@@ -52,7 +54,7 @@ void main() {
 }
 )GLSL";
 
-inline const char* kPbrFragment = R"GLSL(#version 410 core
+inline const std::string kPbrFragment = std::string(R"GLSL(#version 410 core
 in vec3 vWorldPos;
 in vec3 vNormal;
 in vec2 vUV;
@@ -179,7 +181,7 @@ float ShadowFactor(vec3 worldPos, vec3 N, vec3 L) {
         s += texture(uShadowMap, vec4(proj.xy + vec2(x, y) * texel * 1.5, layer, proj.z - bias));
     return s / 9.0;
 }
-
+)GLSL") + kToonLighting + kLightFalloff + R"GLSL(
 void main() {
     vec3 albedo = uBaseColor.rgb;
     float alpha = uBaseColor.a;
@@ -229,8 +231,7 @@ void main() {
         vec3 d = p - vWorldPos;
         float dist = length(d);
         vec3 L = d / max(dist, 1e-4);
-        float atten = clamp(1.0 - (dist / range), 0.0, 1.0);
-        atten *= atten;
+        float atten = LightFalloff(dist, range);
         vec3 H = normalize(V + L);
         float NdotL = max(dot(N, L), 0.0);
         vec3 F = FresnelSchlick(max(dot(H, V), 0.0), F0);
@@ -270,7 +271,7 @@ void main() {
 // uniform names, LightingBlock/ShadowBlock layouts and linear-HDR contract.
 // Each is linked as its own program; switching a node never recompiles GLSL.
 // ---------------------------------------------------------------------------
-inline const char* kStyleFragmentCommon = R"GLSL(
+inline constexpr const char* kStyleFragmentCommon = R"GLSL(
 struct PL { vec4 posRange; vec4 colorIntensity; };
 layout(std140) uniform LightingBlock {
     vec4 cameraPos;
@@ -357,31 +358,27 @@ in vec3 vNormal;
 in vec2 vUV;
 in vec3 vTangent;
 out vec4 FragColor;
-)GLSL") + kStyleFragmentCommon + R"GLSL(
+)GLSL") + kStyleFragmentCommon + kToonLighting + kLightFalloff + R"GLSL(
 void main() {
     vec4 surface = StyleAlbedoAlpha();
     if (surface.a < uAlphaCutoff) discard;
-    vec3 albedo = surface.rgb;
+    vec3 albedo = ToonSaturate(surface.rgb, 1.16);
     vec3 N = StyleNormal();
     vec3 V = normalize(cameraPos.xyz - vWorldPos);
     vec3 L = normalize(-dirDirection.xyz);
-    float wrapped = clamp(dot(N, L) * 0.5 + 0.5, 0.0, 1.0);
-    vec3 cool = albedo * vec3(0.46, 0.64, 0.94);
-    vec3 warm = albedo * vec3(1.12, 0.98, 0.74);
-    vec3 color = mix(cool, warm, wrapped);
-    color *= ambientTint.rgb + dirColor.rgb * dirColor.w * 0.32;
-    color += ambientTint.rgb * albedo * 0.30;
+    float NoL = max(dot(N, L), 0.0);
+    vec3 color = ToonCoolTint(albedo, NoL) * (ambientTint.rgb + dirColor.rgb * dirColor.w * 0.42);
+    color += ambientTint.rgb * albedo * 0.22;
     float rim = pow(1.0 - max(dot(N, V), 0.0), 3.0);
-    color += rim * 0.12 * dirColor.rgb * dirColor.w * albedo;
+    color += rim * 0.025 * dirColor.rgb * dirColor.w * albedo;
     color *= mix(0.70, 1.0, StyleShadow(vWorldPos, N, L));
     for (int i = 0; i < pointCount.x; ++i) {
         vec3 d = points[i].posRange.xyz - vWorldPos;
         float dist = length(d);
         float range = points[i].posRange.w;
         vec3 pl = d / max(dist, 1e-4);
-        float atten = clamp(1.0 - dist / range, 0.0, 1.0);
-        atten *= atten;
-        float dWrapped = clamp(dot(N, pl) * 0.5 + 0.5, 0.0, 1.0);
+        float atten = LightFalloff(dist, range);
+        float dWrapped = ToonRamp(dot(N, pl));
         color += albedo * points[i].colorIntensity.rgb * points[i].colorIntensity.w
                * atten * dWrapped * 0.18;
     }
@@ -395,7 +392,7 @@ in vec3 vNormal;
 in vec2 vUV;
 in vec3 vTangent;
 out vec4 FragColor;
-)GLSL") + kStyleFragmentCommon + R"GLSL(
+)GLSL") + kStyleFragmentCommon + kToonLighting + kLightFalloff + R"GLSL(
 void main() {
     vec4 surface = StyleAlbedoAlpha();
     if (surface.a < uAlphaCutoff) discard;
@@ -409,7 +406,7 @@ void main() {
     }
     roughness = clamp(roughness, 0.035, 1.0);
     float ao = (uHasAo == 1) ? texture(uAo, vUV).r : 1.0;
-    float shininess = exp2(mix(10.0, 3.0, roughness));
+    albedo = ToonSaturate(albedo, 1.14);
     vec3 specularTint = mix(vec3(0.04), albedo, metallic);
     vec3 N = StyleNormal();
     vec3 V = normalize(cameraPos.xyz - vWorldPos);
@@ -418,10 +415,10 @@ void main() {
     vec3 L = normalize(-dirDirection.xyz);
     vec3 H = normalize(V + L);
     float NoL = max(dot(N, L), 0.0);
-    float spec = pow(max(dot(N, H), 0.0), shininess) * NoL;
-    // Keep Lambert on the same energy scale as the PBR path. Without the 1/PI
-    // factor the 3.1-intensity sun washes out non-PBR characters before ACES.
-    vec3 diffuse = albedo * (1.0 - metallic) * NoL / 3.14159265359;
+    float spec = ToonSpecular(N, H, NoL);
+    // Banded diffuse and a bounded toon highlight replace the harsh white
+    // specular points, while Lambert still keeps the same energy scale as PBR.
+    vec3 diffuse = ToonTint(albedo, NoL) * NoL / 3.14159265359;
     float shadow = StyleShadow(vWorldPos, N, L);
     color += (diffuse + specularTint * spec * 0.35)
            * dirColor.rgb * dirColor.w * shadow;
@@ -432,10 +429,9 @@ void main() {
         float range = points[i].posRange.w;
         vec3 pl = d / max(dist, 1e-4);
         vec3 ph = normalize(V + pl);
-        float atten = clamp(1.0 - dist / range, 0.0, 1.0);
-        atten *= atten;
+        float atten = LightFalloff(dist, range);
         float pNoL = max(dot(N, pl), 0.0);
-        float pSpec = pow(max(dot(N, ph), 0.0), shininess) * pNoL;
+        float pSpec = ToonSpecular(N, ph, pNoL);
         color += (albedo * (1.0 - metallic) * pNoL / 3.14159265359
                   + specularTint * pSpec * 0.35)
                * points[i].colorIntensity.rgb * points[i].colorIntensity.w * atten;

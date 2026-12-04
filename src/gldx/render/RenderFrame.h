@@ -124,6 +124,9 @@ struct RenderFrame {
 
     int fbWidth  = 0;
     int fbHeight = 0;
+    // Optional lower-resolution scene path. UI and presentation still use the
+    // native framebuffer dimensions; zero keeps full-size behavior.
+    int renderWidth = 0, renderHeight = 0;
     double smoothedFps = 0.0;
 
     // Outputs the passes fill for the HUD to read.

@@ -48,6 +48,7 @@ export {
 
 // --- shader ----------------------------------------------------------------
 #include "gldx/shader/ShaderProgram.h"
+#include "gldx/shader/ToonShaders.h"
 #include "gldx/shader/ShaderLib.h"
 #include "gldx/shader/DebugShaders.h"
 #include "gldx/shader/IblShaders.h"

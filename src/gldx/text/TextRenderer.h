@@ -13,7 +13,9 @@
  */
 
 #include <cstddef>
+#include <cstdint>
 #include <string>
+#include <string_view>
 
 #include <glm/glm.hpp>
 
@@ -46,22 +48,73 @@ public:
         if (!font.loaded()) return 0.0f;
         const float scale = pixelSize / font.bakeSize();
         float w = 0.0f;
-        for (char c : text) {
-            if (c == '\n') continue;
-            if (const Font::Glyph* g = font.glyph(static_cast<unsigned char>(c)); g && g->valid)
+        std::size_t offset = 0;
+        int codepoint = 0;
+        while (offset < text.size()) {
+            if (!DecodeNext(text, offset, codepoint) || codepoint == '\n') continue;
+            if (const Font::Glyph* g = font.glyph(codepoint); g && g->valid)
                 w += g->advance * scale;
         }
         return w;
     }
 
 private:
+    // Returns false for malformed UTF-8. Failures consume one byte, never a
+    // following ASCII byte, so Draw and Measure can safely skip bad sequences.
+    static bool DecodeNext(std::string_view text, std::size_t& offset, int& codepoint) noexcept {
+        const auto first = static_cast<unsigned char>(text[offset]);
+        if (first < 0x80) {
+            codepoint = first;
+            ++offset;
+            return true;
+        }
+
+        int length = 0;
+        std::uint32_t value = 0;
+        std::uint32_t minimum = 0;
+        if (first >= 0xC2 && first <= 0xDF) {
+            length = 2; value = first & 0x1Fu; minimum = 0x80;
+        } else if (first >= 0xE0 && first <= 0xEF) {
+            length = 3; value = first & 0x0Fu; minimum = 0x800;
+        } else if (first >= 0xF0 && first <= 0xF4) {
+            length = 4; value = first & 0x07u; minimum = 0x10000;
+        } else {
+            ++offset;
+            return false;
+        }
+
+        if (text.size() - offset < static_cast<std::size_t>(length)) {
+            ++offset;
+            return false;
+        }
+        for (int i = 1; i < length; ++i) {
+            const auto next = static_cast<unsigned char>(text[offset + static_cast<std::size_t>(i)]);
+            if ((next & 0xC0u) != 0x80u) {
+                ++offset;
+                return false;
+            }
+            value = (value << 6) | (next & 0x3Fu);
+        }
+        if (value < minimum || value > 0x10FFFF || (value >= 0xD800 && value <= 0xDFFF)) {
+            ++offset;
+            return false;
+        }
+
+        codepoint = static_cast<int>(value);
+        offset += static_cast<std::size_t>(length);
+        return true;
+    }
+
     static void DrawLine(SpriteBatch& batch, const Font& font, std::string_view line,
                          float x, float topY, float scale, const glm::vec4& color) {
         const float baseline = topY + font.ascent() * scale;
         const Texture2D& atlas = font.atlas();
         float penX = x;
-        for (char c : line) {
-            const Font::Glyph* g = font.glyph(static_cast<unsigned char>(c));
+        std::size_t offset = 0;
+        int codepoint = 0;
+        while (offset < line.size()) {
+            if (!DecodeNext(line, offset, codepoint)) continue;
+            const Font::Glyph* g = font.glyph(codepoint);
             if (!g || !g->valid) continue;
             if (g->w > 0.0f && g->h > 0.0f) {
                 const float gx = penX + g->xoff * scale;

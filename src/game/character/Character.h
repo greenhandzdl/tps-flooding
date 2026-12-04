@@ -33,8 +33,10 @@ public:
     void ForceAction(std::string_view action);
 
     void RequestAttack();
+    void AimAt(const glm::vec3& direction);
     void RequestJump();
     void SetSpawn(glm::vec2 xz) noexcept { position_.x = xz.x; position_.z = xz.y; }
+    void ResetForNewGame(glm::vec3 spawn);
 
     [[nodiscard]] bool ready() const noexcept { return ready_; }
     [[nodiscard]] const std::string& status() const noexcept { return status_; }

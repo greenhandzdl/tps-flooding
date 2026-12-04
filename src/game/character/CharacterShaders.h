@@ -1,5 +1,7 @@
 #pragma once
 
+#include <string>
+
 namespace game::shaders {
 
 inline constexpr const char* kCharacterVertex = R"GLSL(#version 410 core
@@ -35,7 +37,7 @@ void main() {
 }
 )GLSL";
 
-inline constexpr const char* kCharacterFragment = R"GLSL(#version 410 core
+inline const std::string kCharacterFragment = std::string(R"GLSL(#version 410 core
 in vec3 vWorldPos;
 in vec3 vNormal;
 in vec2 vUv;
@@ -91,6 +93,7 @@ mat3 CotangentFrame(vec3 N, vec3 p, vec2 uv) {
     float invmax = inversesqrt(max(dot(T, T), dot(B, B)));
     return mat3(T * invmax, B * invmax, N);
 }
+)GLSL") + gldx::shaders::kToonLighting + R"GLSL(
 void main() {
     vec3 N = normalize(vNormal);
     if (uHasNormal != 0) {
@@ -134,7 +137,7 @@ void main() {
 )GLSL";
 
 
-inline constexpr const char* kCharacterGoochFragment = R"GLSL(#version 410 core
+inline const std::string kCharacterGoochFragment = std::string(R"GLSL(#version 410 core
 in vec3 vWorldPos;
 in vec3 vNormal;
 in vec2 vUv;
@@ -146,22 +149,24 @@ uniform vec3 uCamPos;
 uniform vec3 uSunDir;
 uniform vec3 uSunColor;
 uniform float uSunIntensity;
+uniform vec3 uSkyColor;
+uniform vec3 uBounceColor;
 uniform vec3 uFogColor;
 uniform float uFogStart;
 uniform float uFogEnd;
 uniform int uBlended;
+)GLSL") + gldx::shaders::kToonLighting + R"GLSL(
 void main() {
     vec4 texel = texture(uAlbedo, vUv);
     vec3 albedo = uBaseColor.rgb;
     if (uHasAlbedo != 0) albedo *= texel.rgb;
+    albedo = ToonSaturate(albedo, 1.16);
     vec3 N = normalize(vNormal);
     vec3 V = normalize(uCamPos - vWorldPos);
     vec3 L = normalize(-uSunDir);
-    float d = clamp(dot(N, L) * 0.5 + 0.5, 0.0, 1.0);
-    vec3 color = albedo * mix(vec3(0.58, 0.74, 1.08), vec3(1.16, 1.02, 0.78), d);
-    // Preserve the Gooch colour ramp without turning its shadow side into an
-    // unlit surface. The rim uses roughly the PBR sky-rim's energy, not sun*0.14.
-    color *= mix(0.22, 1.0, max(dot(N, L), 0.0));
+    float NoL = max(dot(N, L), 0.0);
+    vec3 color = ToonCoolTint(albedo, NoL) * (uSunColor * uSunIntensity * 0.42);
+    color += albedo * mix(uBounceColor, uSkyColor, N.y * 0.5 + 0.5) * 0.65;
     float rim = pow(1.0 - max(dot(N, V), 0.0), 3.0);
     color += rim * 0.024 * uSunColor * uSunIntensity * albedo;
     if (uFogEnd > uFogStart && uFogStart > 0.0) {
@@ -173,7 +178,7 @@ void main() {
 }
 )GLSL";
 
-inline constexpr const char* kCharacterBlinnPhongFragment = R"GLSL(#version 410 core
+inline const std::string kCharacterBlinnPhongFragment = std::string(R"GLSL(#version 410 core
 in vec3 vWorldPos;
 in vec3 vNormal;
 in vec2 vUv;
@@ -211,6 +216,7 @@ mat3 CotangentFrame(vec3 N, vec3 p, vec2 uv) {
     float invmax = inversesqrt(max(dot(T, T), dot(B, B)));
     return mat3(T * invmax, B * invmax, N);
 }
+)GLSL") + gldx::shaders::kToonLighting + R"GLSL(
 void main() {
     vec4 texel = texture(uAlbedo, vUv);
     vec3 albedo = uBaseColor.rgb;
@@ -220,7 +226,7 @@ void main() {
     float roughness = uRoughnessFactor;
     if (uHasRoughness != 0) roughness *= texture(uRoughness, vUv).g;
     roughness = clamp(roughness, 0.06, 1.0);
-    float shininess = exp2(mix(10.0, 3.0, roughness));
+    albedo = ToonSaturate(albedo, 1.14);
     vec3 N = normalize(vNormal);
     if (uHasNormal != 0) {
         vec3 sampled = texture(uNormal, vUv).xyz * 2.0 - 1.0;
@@ -230,10 +236,10 @@ void main() {
     vec3 L = normalize(-uSunDir);
     vec3 H = normalize(V + L);
     float NoL = max(dot(N, L), 0.0);
-    float spec = pow(max(dot(N, H), 0.0), shininess) * NoL;
+    float spec = ToonSpecular(N, H, NoL);
     vec3 specularTint = mix(vec3(0.04), albedo, metallic);
-    vec3 direct = albedo * (1.0 - metallic) * NoL / 3.14159265359
-                + specularTint * spec * 0.35;
+    vec3 direct = ToonTint(albedo, NoL) * NoL / 3.14159265359
+                + specularTint * spec;
     vec3 color = albedo * mix(uBounceColor, uSkyColor, N.y * 0.5 + 0.5)
                + direct * uSunColor * uSunIntensity;
     if (uFogEnd > uFogStart && uFogStart > 0.0) {

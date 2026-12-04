@@ -4,6 +4,7 @@
 
 #include "game/character/Character.h"
 #include "game/render/Shading.h"
+#include "game/app/KeyBindings.h"
 
 namespace game {
 
@@ -20,13 +21,27 @@ public:
     [[nodiscard]] const gldx::OrbitCamera& camera() const noexcept { return camera_; }
     [[nodiscard]] bool captured() const noexcept { return captured_; }
     [[nodiscard]] bool scripted() const noexcept { return scripted_; }
+    [[nodiscard]] KeyBindings& bindings() noexcept { return bindings_; }
+    [[nodiscard]] const KeyBindings& bindings() const noexcept { return bindings_; }
 
     bool showHud = true;
+    bool showVitals = true;
+    bool showDebug = true;
     std::function<void(ShadingMode)> onShadingMode;
     std::function<void(ShadingMode)> onShadingAll;
     std::function<void()> onNextObject;
+    std::function<bool(gldx::win::Key, gldx::win::KeyAction)> onUiKey;
+    std::function<bool()> onPrimaryAction;
+    std::function<void()> onMouseRelease;
+    std::function<void(gldx::win::Vec2d)> onUiCursor;
+    std::function<void()> onEscape;
+    std::function<void(int)> onCommand;
+    std::function<bool()> onBindingCapture;
+    std::function<bool(float)> onUiScroll;
+    float sensitivity = 1.0f;
 
 private:
+    KeyBindings bindings_;
     gldx::OrbitCamera camera_;
     bool scripted_ = false;
     bool captured_ = false;
@@ -42,6 +57,12 @@ private:
     double pressAt_ = -1.0;
     int pressKey_ = -1;
     bool pressDone_ = false;
+    double pressAtSecond_ = -1.0;
+    int pressKeySecond_ = -1;
+    bool pressDoneSecond_ = false;
+    double pressAtThird_ = -1.0;
+    int pressKeyThird_ = -1;
+    bool pressDoneThird_ = false;
 };
 
 } // namespace game

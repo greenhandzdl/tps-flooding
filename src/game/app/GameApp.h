@@ -8,13 +8,21 @@
 #include "game/render/Shading.h"
 #include "game/app/GameHud.h"
 #include "game/app/Input.h"
+#include "game/audio/AudioManager.h"
 #include "game/character/Character.h"
+#include "game/enemies/ZombieManager.h"
+#include "game/ui/GameMenu.h"
 #include "game/world/Water.h"
 #include "game/world/World.h"
+#include "game/weather/WeatherPass.h"
 
 namespace game {
 
+class DeferredScenePass;
+class SlashEffect;
+
 enum class RenderPipeline { Forward, Hybrid };
+enum class SceneTime { Day, Sunset, Night };
 
 struct GameOptions {
     std::string model = "src/assets/models/aigei/Lamy_Idol_Mark2_1.0.pmx";
@@ -31,15 +39,24 @@ struct GameOptions {
     float distance = 6.0f;
     bool showHud = true;
     bool water = true;
-    RenderPipeline pipeline = RenderPipeline::Hybrid;
-    int msaaSamples = 1; // hybrid is single-sample; forward defaults to 4
+    bool shadows = true;
+    int shadowResolution = 1024;
+    RenderPipeline pipeline = RenderPipeline::Forward;
+    int msaaSamples = 1; // smooth default; forward also supports 2x/4x
+    float renderScale = 0.75f;
+    SceneTime scene = SceneTime::Day;
+    WeatherType weather = WeatherType::Clear;
     bool ssao = true;
     bool fxaa = true;
     bool bloom = true;
     float bloomStrength = 0.25f;
     float bloomThreshold = 1.0f;
+    float regenRate = 3.0f;
+    float regenCap = 100.0f;
+    float regenDelay = 4.0f;
     bool scripted = false;
-    ShadingMode shading = ShadingMode::Pbr; // initial mode for every object
+    bool forceMenu = false;
+    ShadingMode shading = ShadingMode::Pbr;
     ShadingObject shadingObject = ShadingObject::Character;
 };
 
@@ -55,16 +72,30 @@ private:
     void UpdateFixed(float dt, const CharacterIntent& intent);
     void UpdateCamera(int fbWidth, int fbHeight);
     void OnFrame(gldx::win::FrameInfo& info);
+    void SetScreen(Screen screen);
+    void ResetGame();
+    void DamagePlayer(int amount, bool force = false);
+    void HandleEscape();
+    void HandleMenuAction(MenuAction action);
+    void HandleCommand(int command);
+    void UpdateMenuState();
+    void UpdateEnvironment();
+    [[nodiscard]] bool LoadSkyTexture(SceneTime scene);
 
     gldx::win::Window& window_;
     GameOptions options_;
     Input input_;
     ShadingState shading_;
+    ShadingMode globalShading_ = ShadingMode::Pbr;
     bool valid_ = true;
 
     gldx::Renderer renderer_;
     std::optional<gldx::ShaderProgram> pbr_;
+    std::optional<gldx::ShaderProgram> depth_;
+    std::optional<gldx::ShaderProgram> instanceDepth_;
+    gldx::CascadedShadowMap shadowMap_;
     gldx::EnvironmentMap environment_;
+    gldx::Texture2D skyImage_;
     gldx::SkyboxRenderer skybox_;
     gldx::PostProcessChain post_;
     gldx::LightBuffer lights_;
@@ -75,10 +106,34 @@ private:
 
     World world_;
     Character character_;
+    ZombieManager zombies_;
+    AudioManager audio_;
+    GameMenu menu_;
+    MenuVisualState menuState_;
+    Screen settingsReturn_ = Screen::MainMenu;
+    DeferredScenePass* deferred_ = nullptr;
+    SlashEffect* slash_ = nullptr;
     Water* water_ = nullptr;
+    WeatherPass* weatherPass_ = nullptr;
+    SceneTime scene_ = SceneTime::Day;
+    SceneTime lastEnvironmentScene_ = SceneTime::Day;
+    WeatherType weatherType_ = WeatherType::Clear;
+    double weatherTime_ = 0.0;
     Telemetry telemetry_;
+    int health_ = 100;
+    float damageFlash_ = 0.0f;
+    float spawnInvulnerability_ = 0.0f;
+    bool wasSwimming_ = false;
+    float swimSfxClock_ = 0.0f;
+    float regenCooldown_ = 0.0f;
+    float regenAccumulator_ = 0.0f;
+    int wave_ = 1;
+    float nextWaveIn_ = -1.0f;
 
     double simTime_ = 0.0;
+    double runStartedAt_ = 0.0;
+    double latestFrameTime_ = 0.0;
+    double nonPlayingStartedAt_ = -1.0;
     bool snapped_ = false;
 };
 

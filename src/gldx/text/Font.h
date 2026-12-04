@@ -9,8 +9,8 @@
  *
  * Two-stage, matching the project threading model (plan section 1.2):
  *   Stage A (any thread, but here done inline on the render thread at load):
- *     read the .ttf/.otf/.ttc, bake the printable ASCII range into a tightly
- *     packed RGBA coverage atlas.
+ *     read the .ttf/.otf/.ttc, bake printable ASCII plus any requested UTF-8
+ *     codepoints into a tightly packed RGBA coverage atlas.
  *   Stage B (render thread): upload that atlas as a single Texture2D.
  *
  * Who does Stage A is a configure-time choice, not an API one: FreeType when
@@ -32,6 +32,8 @@
 #include <cstdint>
 #include <expected>
 #include <string>
+#include <string_view>
+#include <unordered_map>
 #include <vector>
 
 #include "gldx/texture/Texture2D.h"
@@ -59,15 +61,21 @@ public:
     };
 
     // Load + bake + upload. `pixelSize` is the size glyphs are baked at (higher
-    // = crisper atlas, more memory). Returns false via std::expected on any I/O
+    // = crisper atlas, more memory). `utf8Extra` is raw UI text: every valid,
+    // non-ASCII codepoint in it is deduplicated and baked alongside ASCII. Bad
+    // UTF-8 is ignored. Returns false via std::expected on I/O, missing-glyph,
     // or packing failure so callers can run with text disabled. Render-thread.
-    std::expected<void, std::string> LoadFromFile(const std::string& path, float pixelSize = 48.0f);
+    std::expected<void, std::string> LoadFromFile(
+        const std::string& path, float pixelSize = 48.0f, std::string_view utf8Extra = "");
 
     // LoadFromFile over the well-known system fonts, tried in order (the same
-    // shortlist every HUD demo used to carry a private copy of). The error
-    // string lists what was tried, so "no font on this box" stays diagnosable.
-    // Render-thread, and a no-op success once an atlas is already loaded.
-    std::expected<void, std::string> LoadSystem(float pixelSize = 48.0f);
+    // shortlist every HUD demo used to carry a private copy of). A non-empty
+    // `utf8Extra` tries CJK-capable platform faces before that original list.
+    // The error string lists what was tried, so "no font on this box" stays
+    // diagnosable. Render-thread, and a no-op success when the loaded atlas
+    // already contains every requested codepoint.
+    std::expected<void, std::string> LoadSystem(
+        float pixelSize = 48.0f, std::string_view utf8Extra = "");
 
     // Which rasteriser filled the atlas: "freetype" or "stb_truetype". Static
     // because it is fixed by the build, not by the file that was loaded.
@@ -75,8 +83,10 @@ public:
 
     [[nodiscard]] const Texture2D& atlas()  const noexcept { return atlas_; }
     [[nodiscard]] const Glyph*     glyph(int codepoint) const noexcept {
-        if (codepoint < kFirstChar || codepoint > kLastChar) return nullptr;
-        return &glyphs_[codepoint - kFirstChar];
+        if (codepoint >= kFirstChar && codepoint <= kLastChar)
+            return &glyphs_[codepoint - kFirstChar];
+        const auto it = extraGlyphs_.find(codepoint);
+        return it == extraGlyphs_.end() ? nullptr : &it->second;
     }
     [[nodiscard]] float bakeSize() const noexcept { return bakeSize_; }
     [[nodiscard]] float ascent()   const noexcept { return ascent_; }   // bake px
@@ -84,17 +94,20 @@ public:
     [[nodiscard]] bool  loaded()   const noexcept { return loaded_; }
 
 private:
-    // Stage A, backend half. Rasterises the printable ASCII range into
-    // `coverage` (kAtlasW x kAtlasH single-channel) and fills glyphs_ plus the
-    // three metric fields. Font::backend() names whichever implementation is
-    // compiled in; the two share this one declaration on purpose, so adding a
-    // third rasteriser must not mean adding a third atlas format.
+    // Stage A, backend half. Rasterises `codepoints` (printable ASCII first,
+    // then sorted unique extras) into `coverage` (kAtlasW x kAtlasH,
+    // single-channel) and fills the glyph tables plus the three metric fields.
+    // Font::backend() names whichever implementation is compiled in; the two
+    // share this one declaration on purpose, so adding a third rasteriser must
+    // not mean adding a third atlas format.
     std::expected<void, std::string> Bake(const std::vector<unsigned char>& file,
                                           float pixelSize,
+                                          const std::vector<int>& codepoints,
                                           std::vector<unsigned char>& coverage);
 
     Texture2D atlas_;
     Glyph     glyphs_[kNumGlyphs]{};
+    std::unordered_map<int, Glyph> extraGlyphs_;
     float     bakeSize_ = 48.0f;
     float     ascent_ = 0;
     float     lineGap_ = 0;

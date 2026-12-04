@@ -241,9 +241,13 @@ void PostProcessChain::CompositeToLdr() {
 }
 
 void PostProcessChain::Present(bool fxaa) {
+    Present(fxaa, width_, height_);
+}
+
+void PostProcessChain::Present(bool fxaa, int displayWidth, int displayHeight) {
     RenderContext::AssertRenderThread("PostProcessChain::Present");
     glBindFramebuffer(GL_FRAMEBUFFER, 0);
-    glViewport(0, 0, width_, height_);
+    glViewport(0, 0, displayWidth, displayHeight);
     glDisable(GL_DEPTH_TEST);
     glDisable(GL_CULL_FACE);
     // In particular, do not let blending read the default framebuffer: the

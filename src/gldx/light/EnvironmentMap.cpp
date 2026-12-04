@@ -61,6 +61,59 @@ bool EnvironmentMap::Generate(const glm::vec3& sunDir, int skySize, int irradian
     return true;
 }
 
+bool EnvironmentMap::GenerateFromEquirect(const Texture2D& image, int skySize,
+                                           int irradianceSize, int prefilterSize) {
+    RenderContext::AssertRenderThread("EnvironmentMap::GenerateFromEquirect");
+    skySize_ = skySize > 1 ? skySize : 256;
+    irradianceSize_ = irradianceSize > 1 ? irradianceSize : 32;
+    prefilterSize_ = prefilterSize > 1 ? prefilterSize : 256;
+    prefilterMips_ = MipCount(prefilterSize_);
+
+    if (!Compile()) return false;
+    auto imageProgram = ShaderProgram::CreateFromSource(shaders::kIblVertex, shaders::kEquirectFragment);
+    if (!imageProgram) {
+        std::fprintf(stderr, "[EnvironmentMap] equirect shader failed: %s\n",
+                     imageProgram.error().c_str());
+        return false;
+    }
+    skyImageShader_ = std::move(*imageProgram);
+    emptyVao_.Create();
+    fbo_.Create();
+    sky_.AllocateCube(GL_RGB16F, skySize_, 1, GL_RGB, GL_HALF_FLOAT);
+    irradiance_.AllocateCube(GL_RGB16F, irradianceSize_, 1, GL_RGB, GL_HALF_FLOAT);
+    prefilter_.AllocateCube(GL_RGB16F, prefilterSize_, prefilterMips_, GL_RGB, GL_HALF_FLOAT);
+    brdf_.Allocate(RenderTexture::Format::Rgba16F, 512, 512, 1, false);
+
+    glDisable(GL_DEPTH_TEST);
+    glDisable(GL_CULL_FACE);
+    RenderSkyImage(image);
+    RenderIrradiance();
+    RenderPrefilter();
+    RenderBrdf();
+    fbo_.Unbind();
+    ShaderProgram::Unuse();
+    glClearDepth(1.0f);
+    glEnable(GL_DEPTH_TEST);
+    glEnable(GL_CULL_FACE);
+    return valid();
+}
+
+void EnvironmentMap::RenderSkyImage(const Texture2D& image) {
+    skyImageShader_.Use();
+    skyImageShader_.Set("uImage", 0);
+    image.Bind(0);
+    emptyVao_.Bind();
+    for (int f = 0; f < 6; ++f) {
+        fbo_.AttachCubeFaceColor(sky_, kCubeFaceTargets[f], 0, 0);
+        fbo_.Bind();
+        fbo_.Viewport(skySize_, skySize_);
+        skyImageShader_.Set("uRight", CubeFaceAxis(f, 0));
+        skyImageShader_.Set("uUp", CubeFaceAxis(f, 1));
+        skyImageShader_.Set("uFacing", CubeFaceAxis(f, 2));
+        emptyVao_.DrawArrays(GL_TRIANGLES, 0, 3);
+    }
+}
+
 bool EnvironmentMap::Compile() {
     auto attach = [](ShaderProgram& slot, std::expected<ShaderProgram, std::string> result,
                      const char* name) -> bool {

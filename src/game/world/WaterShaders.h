@@ -1,5 +1,7 @@
 #pragma once
 
+#include <string>
+
 namespace game::shaders {
 
 inline constexpr const char* kWaterVertex = R"GLSL(#version 410 core
@@ -133,7 +135,7 @@ void main() {
 )GLSL";
 
 
-inline constexpr const char* kWaterGoochFragment = R"GLSL(#version 410 core
+inline const std::string kWaterGoochFragment = std::string(R"GLSL(#version 410 core
 in vec3 vWorldPos;
 in vec3 vNormal;
 in vec2 vUV;
@@ -149,6 +151,7 @@ uniform sampler2D uHeightMap;
 uniform vec3 uFogColor;
 uniform float uFogStart;
 uniform float uFogEnd;
+)GLSL") + gldx::shaders::kToonLighting + R"GLSL(
 void main() {
     vec2 uv = (vWorldPos.xz + vec2(uHalfSize)) / (2.0 * uHalfSize);
     float floorHeight = mix(uHeightBounds.x, uHeightBounds.y, texture(uHeightMap, uv).r);
@@ -156,11 +159,13 @@ void main() {
     vec3 N = normalize(vNormal);
     vec3 V = normalize(uCamPos - vWorldPos);
     vec3 L = normalize(-uSunDir);
-    float d = clamp(dot(N, L) * 0.5 + 0.5, 0.0, 1.0);
+    float NoL = max(dot(N, L), 0.0);
     vec3 base = mix(vec3(0.02, 0.24, 0.30), vec3(0.01, 0.08, 0.15), clamp(depth / 6.0, 0.0, 1.0));
-    vec3 color = base * mix(vec3(0.62, 0.78, 1.12), vec3(1.18, 1.04, 0.82), d);
+    base = ToonSaturate(base, 1.14);
+    vec3 color = ToonCoolTint(base, NoL) * (uSunColor * uSunIntensity * 0.42);
+    color += base * 0.22;
     float rim = pow(1.0 - max(dot(N, V), 0.0), 3.0);
-    color += rim * 0.18 * uSunColor * uSunIntensity * vec3(0.08, 0.32, 0.36);
+    color += rim * 0.025 * uSunColor * uSunIntensity * vec3(0.08, 0.32, 0.36);
     float foam = (1.0 - smoothstep(0.035, 0.30, depth)) * 0.30;
     color += foam * vec3(0.65, 0.82, 0.85);
     float alpha = clamp(0.24 + depth * 0.12 + foam, 0.20, 0.90);
@@ -172,7 +177,7 @@ void main() {
 }
 )GLSL";
 
-inline constexpr const char* kWaterBlinnPhongFragment = R"GLSL(#version 410 core
+inline const std::string kWaterBlinnPhongFragment = std::string(R"GLSL(#version 410 core
 in vec3 vWorldPos;
 in vec3 vNormal;
 in vec2 vUV;
@@ -187,6 +192,7 @@ uniform sampler2D uHeightMap;
 uniform vec3 uFogColor;
 uniform float uFogStart;
 uniform float uFogEnd;
+)GLSL") + gldx::shaders::kToonLighting + R"GLSL(
 void main() {
     vec2 uv = (vWorldPos.xz + vec2(uHalfSize)) / (2.0 * uHalfSize);
     float floorHeight = mix(uHeightBounds.x, uHeightBounds.y, texture(uHeightMap, uv).r);
@@ -196,10 +202,11 @@ void main() {
     vec3 L = normalize(-uSunDir);
     vec3 H = normalize(V + L);
     float NoL = max(dot(N, L), 0.0);
-    float spec = pow(max(dot(N, H), 0.0), 96.0) * NoL;
+    float spec = ToonSpecular(N, H, NoL);
     vec3 base = mix(vec3(0.025, 0.30, 0.38), vec3(0.01, 0.08, 0.16), clamp(depth / 7.0, 0.0, 1.0));
-    vec3 color = base * (0.38 + uSunColor * uSunIntensity * NoL * 0.22)
-               + spec * uSunColor * uSunIntensity * 0.32;
+    base = ToonSaturate(base, 1.14);
+    vec3 color = ToonTint(base, NoL) * (0.38 + uSunColor * uSunIntensity * NoL * 0.18)
+               + spec * uSunColor * uSunIntensity;
     float foam = (1.0 - smoothstep(0.035, 0.30, depth)) * 0.30;
     color += foam * vec3(0.65, 0.82, 0.85);
     float alpha = clamp(0.26 + depth * 0.10 + foam, 0.22, 0.90);

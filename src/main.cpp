@@ -13,8 +13,10 @@
 #include "gldx/core/Platform.h"
 
 #include <algorithm>
+#include <chrono>
 #include <cstdint>
 #include <cstdio>
+#include <cstdlib>
 #include <string>
 
 #include <glm/glm.hpp>
@@ -28,18 +30,23 @@ import gldxcli;
 int main(int argc, char** argv) {
     const gldx::cli::Flags flags(
         argc, argv,
-        {"hud", "water", "bloom", "ssao", "fxaa"},
+        {"hud", "water", "bloom", "ssao", "fxaa", "menu", "shadows"},
         {"model", "seed", "freeze-at", "snapshot", "snap-at", "yaw", "pitch",
          "distance", "pos-x", "pos-z", "action", "shading", "object",
-         "bloom-strength", "bloom-threshold", "pipeline", "msaa"},
+         "bloom-strength", "bloom-threshold", "pipeline", "msaa",
+         "regen-rate", "regen-cap", "regen-delay", "render-scale", "shadow-size",
+         "scene", "weather"},
         "IslandRoam");
     if (flags.wantsHelp()) {
         flags.printUsage();
         std::printf("  actions: idle walk run crouch crouchwalk attack jump swim\n");
         std::printf("  --shading pbr|gooch|blinn-phong  set every object at startup\n");
-        std::printf("  --object terrain|trees|rocks|target0|target1|target2|character|water\n");
-        std::printf("  runtime: Tab selects an object; 1/2/3 shade it; 4/5/6 shade all\n");
+        std::printf("  --object terrain|trees|rocks|target0|target1|target2|character|water|enemies\n");
+        std::printf("  runtime: Tab selects an object; 1/2/3 shade all; 4/5/6 selected\n");
         std::printf("  --pipeline hybrid|forward; --msaa 1|2|4 (hybrid requires 1)\n");
+        std::printf("  --regen-rate HP/s --regen-cap HP --regen-delay seconds\n");
+        std::printf("  --render-scale 0.5..1.0 (scene only; HUD stays native)\n");
+        std::printf("  --scene day|sunset|night --weather clear|rain|snow\n");
         return 0;
     }
 
@@ -73,7 +80,38 @@ int main(int argc, char** argv) {
     options.bloom = flags.on("bloom", true);
     options.bloomStrength = flags.real("bloom-strength", options.bloomStrength, 0.0f, 4.0f);
     options.bloomThreshold = flags.real("bloom-threshold", options.bloomThreshold, 0.0f, 16.0f);
-    const std::string pipeline = flags.string("pipeline", "hybrid");
+    options.regenRate = flags.real("regen-rate", options.regenRate, 0.0f, 20.0f);
+    options.regenCap = flags.real("regen-cap", options.regenCap, 0.0f, 100.0f);
+    options.regenDelay = flags.real("regen-delay", options.regenDelay, 0.0f, 30.0f);
+    options.renderScale = flags.real("render-scale", options.renderScale, 0.5f, 1.0f);
+    options.shadows = flags.on("shadows", true);
+    if (const std::string scene = flags.string("scene", "day"); scene == "day") {
+        options.scene = game::SceneTime::Day;
+    } else if (scene == "sunset") {
+        options.scene = game::SceneTime::Sunset;
+    } else if (scene == "night") {
+        options.scene = game::SceneTime::Night;
+    } else {
+        std::fprintf(stderr, "unknown --scene (expected day, sunset or night)\n");
+        return 2;
+    }
+    if (const std::string weather = flags.string("weather", "clear"); weather == "clear") {
+        options.weather = game::WeatherType::Clear;
+    } else if (weather == "rain") {
+        options.weather = game::WeatherType::Rain;
+    } else if (weather == "snow") {
+        options.weather = game::WeatherType::Snow;
+    } else {
+        std::fprintf(stderr, "unknown --weather (expected clear, rain or snow)\n");
+        return 2;
+    }
+    options.shadowResolution = flags.integer("shadow-size", options.shadowResolution);
+    if (options.shadowResolution != 512 && options.shadowResolution != 1024
+        && options.shadowResolution != 2048) {
+        std::fprintf(stderr, "--shadow-size expects 512, 1024 or 2048\n");
+        return 2;
+    }
+    const std::string pipeline = flags.string("pipeline", "forward");
     if (pipeline == "hybrid") options.pipeline = game::RenderPipeline::Hybrid;
     else if (pipeline == "forward") options.pipeline = game::RenderPipeline::Forward;
     else {
@@ -82,7 +120,7 @@ int main(int argc, char** argv) {
     }
     const int requestedSamples = flags.integer("msaa", 0);
     if (requestedSamples == 0) {
-        options.msaaSamples = options.pipeline == game::RenderPipeline::Hybrid ? 1 : 4;
+        options.msaaSamples = 1; // hybrid requires single-sample; forward may override to 2/4
     } else if (requestedSamples == 1 || requestedSamples == 2 || requestedSamples == 4) {
         options.msaaSamples = requestedSamples;
     } else {
@@ -95,6 +133,7 @@ int main(int argc, char** argv) {
     }
     options.ssao = flags.on("ssao", true);
     options.fxaa = flags.on("fxaa", true);
+    options.forceMenu = flags.on("menu", false);
     options.scripted = options.freezeAt > 0.0 || !options.snapshot.empty();
 
     gldx::win::WindowDesc desc;
@@ -105,7 +144,13 @@ int main(int argc, char** argv) {
     if (!window.Ok()) return 1;
     gldx::RenderContext::MarkAsRenderThread();
 
+    const auto started = std::chrono::steady_clock::now();
     game::GameApp app(window, options);
     if (!app.valid()) return 1;
+    if (std::getenv("GLDX_PROFILE")) {
+        const auto ready = std::chrono::steady_clock::now();
+        std::fprintf(stderr, "[profile] startup %.1f ms\n",
+                     std::chrono::duration<double, std::milli>(ready - started).count());
+    }
     return app.Run();
 }

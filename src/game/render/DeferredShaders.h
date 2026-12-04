@@ -1,5 +1,7 @@
 #pragma once
 
+#include <string>
+
 namespace game::deferred_shaders {
 
 inline constexpr const char* kSceneGBufferFragment = R"GLSL(#version 410 core
@@ -152,7 +154,7 @@ void main() {
 }
 )GLSL";
 
-inline constexpr const char* kDeferredFragment = R"GLSL(#version 410 core
+inline const std::string kDeferredFragment = std::string(R"GLSL(#version 410 core
 in vec2 vUV;
 out vec4 FragColor;
 struct PL { vec4 posRange; vec4 colorIntensity; };
@@ -201,6 +203,7 @@ vec3 Fog(vec3 color, vec3 worldPos) {
                     max(fogParams.z - fogParams.y, 1e-4), 0.0, 1.0);
     return mix(color, fogColor.rgb, f);
 }
+)GLSL") + gldx::shaders::kToonLighting + gldx::shaders::kLightFalloff + R"GLSL(
 void main() {
     float depth = texelFetch(uDepthTex, ivec2(gl_FragCoord.xy), 0).r;
     vec4 material = texelFetch(uMaterialTex, ivec2(gl_FragCoord.xy), 0);
@@ -238,8 +241,7 @@ void main() {
             vec3 pl = d / max(dist, 1e-4);
             vec3 ph = normalize(V + pl);
             float pNoL = max(dot(N, pl), 0.0);
-            float atten = clamp(1.0 - dist / range, 0.0, 1.0);
-            atten *= atten;
+            float atten = LightFalloff(dist, range);
             vec3 pF = F_Schlick(max(dot(ph, V), 0.0), f0);
             vec3 pSpec = D_GGX(max(dot(N, ph), 0.0), a) * V_Smith(NoV, pNoL, a) * pF;
             color += (albedo * (1.0 - metallic) * (1.0 - pF) / PI + pSpec)
@@ -259,21 +261,17 @@ void main() {
         }
         color += ambient;
     } else if (kind == 2 || kind == 5) {
-        float wrapped = clamp(dot(N, L) * 0.5 + 0.5, 0.0, 1.0);
-        vec3 tint = kind == 2 ? mix(vec3(0.46, 0.64, 0.94), vec3(1.12, 0.98, 0.74), wrapped)
-                              : mix(vec3(0.58, 0.74, 1.08), vec3(1.16, 1.02, 0.78), wrapped);
-        vec3 ramp = albedo * tint;
-        color = ramp * (ambientTint.rgb * ssao + dirColor.rgb * dirColor.w * 0.32);
-        if (kind == 2) color += ambientTint.rgb * albedo * materialAo * ssao * 0.30;
+        albedo = ToonSaturate(albedo, 1.16);
+        color = ToonCoolTint(albedo, NoL) * (ambientTint.rgb * ssao + dirColor.rgb * dirColor.w * 0.42);
+        if (kind == 2) color += ambientTint.rgb * albedo * materialAo * ssao * 0.22;
         float rim = pow(1.0 - NoV, 3.0);
-        color += rim * (kind == 2 ? 0.12 : 0.12) * dirColor.rgb * dirColor.w * albedo;
+        color += rim * 0.025 * dirColor.rgb * dirColor.w * albedo;
     } else {
-        float shininess = exp2(mix(10.0, 3.0, roughness));
-        float specWeight = kind == 3 ? 0.35 : 0.25;
+        albedo = ToonSaturate(albedo, 1.14);
         vec3 specularTint = mix(vec3(0.04), albedo, metallic);
-        float spec = pow(max(dot(N, H), 0.0), shininess) * NoL;
+        float spec = ToonSpecular(N, H, NoL);
         color = ambientTint.rgb * albedo * materialAo * ssao
-              + (albedo * (1.0 - metallic) * NoL / PI + specularTint * spec * specWeight)
+              + (ToonTint(albedo, NoL) * NoL / PI + specularTint * spec)
               * dirColor.rgb * dirColor.w;
         for (int i = 0; i < pointCount.x; ++i) {
             vec3 d = points[i].posRange.xyz - worldPos;
@@ -282,10 +280,9 @@ void main() {
             vec3 pl = d / max(dist, 1e-4);
             vec3 ph = normalize(V + pl);
             float pNoL = max(dot(N, pl), 0.0);
-            float atten = clamp(1.0 - dist / range, 0.0, 1.0);
-            atten *= atten;
-            float pSpec = pow(max(dot(N, ph), 0.0), shininess) * pNoL;
-            color += (albedo * (1.0 - metallic) * pNoL / PI + specularTint * pSpec * specWeight)
+            float atten = LightFalloff(dist, range);
+            float pSpec = ToonSpecular(N, ph, pNoL);
+            color += (ToonTint(albedo, pNoL) * pNoL / PI + specularTint * pSpec)
                    * points[i].colorIntensity.rgb * points[i].colorIntensity.w * atten;
         }
     }

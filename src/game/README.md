@@ -1,65 +1,83 @@
 # Island Roam
 
-根目标 `GLFW_Template` 的第三人称海岛漫游项目。模板保留的 `src/demo` 演示不参与本程序，可用 `GLDX_BUILD_DEMOS=OFF` 跳过。
+`GLFW_Template` 构建目标的完整第三人称海岛游戏，实际可执行文件为 `output/IslandRoam`。模板 demo 可用 `GLDX_BUILD_DEMOS=OFF` 跳过。
+
+## 游戏流程
+
+1. **Main Menu**：Start Game、Settings、Quit。
+2. **Playing**：探索海岛、游泳、蹲行、跳跃、攻击僵尸和训练目标。
+3. **Paused / Settings**：继续、设置、重开、返回主菜单；Bloom、SSAO、FXAA、音量与灵敏度即时生效。
+4. **无限波次 / Defeat**：清波后 3 秒自动生成下一波，击杀和波次持续累计；玩家 HP 归零才进入 Defeat，可重开或返回。
+
+僵尸有 50 HP 和独立血条；玩家有 100 HP 和受击闪屏。玩家每次命中造成 25 伤害，僵尸近身攻击每次造成 10 伤害。每个僵尸在生成时固定获得不同的移动速度、转向速度、攻击距离和侧向绕行趋势，并保留分离避让，减少最终挤成一团的情况。受伤后默认延迟 4 秒恢复，默认速率 3 HP/s、上限 100 HP；设置页可调节，`--regen-delay`、`--regen-rate`、`--regen-cap` 也可覆盖，速率设为 0 可关闭恢复。
 
 ## 操作
 
-- WASD：相对相机移动；鼠标：视角；滚轮：缩放。
-- Shift：普通步行切跑姿；其他动作保持原动作，位移、跳跃物理和动画按同一倍率加速。
-- Ctrl：按住蹲伏，移动时蹲行；Ctrl+Shift 保持蹲行并提速，不切换成跑步。
-- Space：跳跃；左键：攻击橙色训练目标。
-- 进入深水自动游泳，回到浅水自动恢复陆地动作。
-- Tab：循环选择 Terrain、Trees、Rocks、Target 0/1/2、Character、Water。
-- 1 / 2 / 3：只把当前对象设为 PBR / Gooch / Blinn-Phong。
-- 4 / 5 / 6：把全部对象统一设为 PBR / Gooch / Blinn-Phong。
-- F：捕获/释放鼠标；H：HUD；Esc：先释放鼠标，再次退出；X：退出。
+- 主菜单/结算：方向键选择，Enter 激活，或鼠标点击。
+- WASD：移动；鼠标：视角；滚轮：缩放。
+- Shift：普通步行切跑姿；其他动作保持原动作并同步加速动画和移动。
+- Ctrl：按住蹲伏，移动时蹲行；Ctrl+Shift 不切成跑步。
+- Space：跳跃；左键：发射向前直线飞行的远程刀光弹体，角色自动转向当前轨道视线方向，并支持向上/向下适量瞄准；弹体逐固定步检测僵尸、训练目标与地形，命中后扣血并消失，射程约 12m。
+- Esc：暂停/继续；设置页返回；主菜单退出。X：立即退出。
+- F：捕获/释放鼠标；H：总 HUD 开关；V：血量显示；B：调试信息。
+- Tab：选择着色对象；1/2/3：全部对象统一 PBR/Gooch/Blinn-Phong；4/5/6：仅当前对象切换；设置页“着色风格”按钮可循环切换全场 PBR → Gooch → Blinn-Phong。
+- 设置 → 键位绑定：回车/点击选中后按新键，或用鼠标滚轮直接循环候选键。移动、攻击（默认 J）、跳跃、跑步、蹲伏和暂停均使用绑定结果，鼠标左键仍可攻击。
 
-三种 fragment shader 在启动时分别编译，按键只切换已编译 program。地形和每个训练目标逐 `SceneNode` 保存模式；树木和岩石按实例化 draw batch 切换；角色和水面各自独立。天空、HUD、阴影深度 pass 和后处理不参与切换。
+## 渲染
 
-场景在线性 RGBA16F HDR 中渲染，Bloom 只叠加超阈值贡献，最后统一做 ACES 和一次 gamma。默认 `--bloom-threshold 1.0 --bloom-strength 0.25`，可命令行覆盖或 `--off bloom`。非 PBR 漫反射与 PBR 一样按 `1/π` 归一，Gooch 暗部和 rim 单独约束，避免人物像自发光。
+`--pipeline forward`（默认）使用原前向路径，默认 1x MSAA + FXAA，场景渲染分辨率为 75%，HUD/菜单保持原生分辨率；`--pipeline hybrid` 使用单采样静态 G-buffer、deferred lighting 和可选 SSAO，角色、僵尸和水面继续 forward，默认 FXAA。Hybrid 不接受 MSAA>1。`--render-scale 0.5..1.0` 可覆盖分辨率，设置页可循环 100/85/75/60%。
 
-`--pipeline hybrid`（默认）使用单采样静态 G-buffer、deferred lighting 和可选 SSAO，角色/水面继续 forward，默认 FXAA；`--pipeline forward` 使用原前向路径，支持 `--msaa 1|2|4`，默认 4x。Hybrid 不接受 MSAA>1。FXAA 位于 gamma 后、HUD 前。游泳水线由当前髋/胸骨骼姿态反解，躯干中线保持水下 5 cm。
+支持级联阴影、平滑点光衰减、白天/黄昏/夜晚场景与雨雪天气。夜间生成 6 盏由圆柱灯杆、弯臂、灯罩和灯泡组成的路灯，照明范围 18m，点光随距离自然衰减；`--off shadows` 与 `--shadow-size 512|1024|2048` 可做阴影对照。设置页“场景”和“天气”可循环切换，也可使用 `--scene day|sunset|night`、`--weather clear|rain|snow`。音量与场景分辨率使用可拖动滑条，另有键位绑定页。
 
-岩石使用较小的侧面碰撞和旋转椭球顶面：低处可踏上，陡峭侧面需要跳跃，顶部允许行走与落地；顶面高度同时用于角色支撑、HUD 和水分状态。
+场景保持线性 RGBA16F HDR，Bloom 只叠加超阈值贡献，最后统一做 ACES 和一次 gamma。FXAA 位于 gamma 后、HUD 前。菜单在最终画面上叠加圆角半透明玻璃材质，适配 Retina/HiDPI。
 
-## 代码结构
+三种着色在启动时分别编译，运行时只切换已编译 program。Gooch 使用偏冷的四档色阶，Blinn-Phong 使用卡通漫反射与简化高光；统一规则见 `src/gldx/shader/ToonShaders.h`。地形和训练目标逐 `SceneNode` 保存模式，树木和岩石按实例化 draw batch 切换，角色、僵尸和水面各自独立。雨雪粒子资源位于 `src/assets/fx/rain.png` 与 `src/assets/fx/snow.png`。
 
-- `app/`：应用装配、输入、固定 120 Hz 仿真和 HUD。
-- `render/`：逐对象模式、场景 program 注入和实例化 shader。
-- `world/`：统一高度场、实例化场景、碰撞、训练目标和水面。
-- `character/`：MMD 命名适配、角色资源、动作状态机和 GPU 蒙皮绘制。
+## 音频
 
-角色默认读取 `src/assets/models/aigei/Lamy_Idol_Mark2_1.0.pmx`，可用 `--model PATH` 替换。模型目录按仓库规则不入 Git；缺模时程序保留可漫游场景并显示占位角色。
+`assets/audio/` 包含背景循环、滑水声、入水/出水声、划水声、斩击与 UI/战斗/结算音效，均可直接用同名 WAV 替换。`src/assets/fx/bg.mp3` 可替换菜单/海岛背景，`rain.mp3`、`snow.mp3`、`wind.mp3` 替换天气音乐，`attack.mp3`、`hurt.mp3` 替换攻击与受伤音效。`src/assets/skybox/Skybox 03` 用于白天，`05b` 用于黄昏，`09` 用于夜晚，均按 sRGB 解码。重新生成占位资源：
 
-## 验证参数
+    python3 scripts/generate_audio.py
 
-    ./output/IslandRoam --quit-after 5
-    ./output/IslandRoam --off hud --freeze-at 2 --snapshot /tmp/island.png --snap-at 3
-    ./output/IslandRoam --action swim --off hud --freeze-at 2 --snapshot /tmp/swim.png --snap-at 3
-    ./output/IslandRoam --action attack --off hud --freeze-at 0.5 --snapshot /tmp/attack.png --snap-at 1
+系统播放器：macOS `afplay`、Linux `aplay`、Windows PowerShell `SoundPlayer`。支持 master/music/sfx 音量；不可用时仅禁用音频，不阻塞游戏。
 
-着色参数：
+菜单与关键 HUD 使用中文 FreeType 字形。血量显示和调试信息可在设置页分别切换，快捷键为 H（总 HUD）、V（血量）、B（调试）。HUD 与菜单底部不再显示操作小字。`GLDX_PROFILE=1` 可输出启动耗时和每 120 帧的 CPU 时间，便于性能回归。
 
-- `--shading pbr|gooch|blinn-phong`：设置所有对象的初始模式。
-- `--object terrain|trees|rocks|target0|target1|target2|character|water`：选择启动时的当前编辑对象。
-- 非法名称会打印诊断并返回 2，不再静默退回 PBR。
+## 验证
 
-例如，全部从 PBR 开始，在 0.5 秒时仅将角色切为 Gooch：
+正常启动进入主菜单。自动化截图默认直接进入游戏，使用 `--on menu` 可强制截取主菜单。
 
-    GLDX_PRESS_AT=0.5 GLDX_PRESS_KEY=8 ./output/IslandRoam       --object character --shading pbr --off hud --freeze-at 2       --snapshot /tmp/character-gooch.png --snap-at 3
+    output/IslandRoam --on menu --freeze-at 2 --snapshot /tmp/menu.png --snap-at 3
+    output/IslandRoam --freeze-at 2 --snapshot /tmp/game.png --snap-at 3
+    output/IslandRoam --pipeline forward --msaa 4 --quit-after 5
 
-仿真使用固定 120 Hz 步长。冻结或显式截图运行时禁用普通交互输入，模型在帧时钟开始前完成上传。
+`GLDX_PRESS_AT=秒 GLDX_PRESS_KEY=编号` 可注入一次命令；`GLDX_PRESS_AT_2/3=秒` 与 `GLDX_PRESS_KEY_2/3=编号` 可注入后续命令。`GLDX_MOVE/RUN/CROUCH=1` 设置持续输入。`GLDX_GAME_TRACE=1` 输出出生和伤害，`GLDX_AUDIO_TRACE=1` 输出音乐与音效触发。
 
-可用 `GLDX_MOVE=1`、`GLDX_RUN=1`、`GLDX_CROUCH=1` 设置持续移动、Shift 和 Ctrl；`GLDX_ROCK_REPORT=1` 打印岩石中心、顶高、缩放和朝向。再用 `GLDX_PRESS_AT=秒 GLDX_PRESS_KEY=编号` 注入一次定时输入：
-
-| 编号 | 动作 |
+| 编号 | 用途 |
 | --- | --- |
 | 1 / 2 | 向前走 / 向前跑 |
-| 5 / 6 | 左键攻击 / 跳跃 |
-| 0 | 停止移动 |
-| 7 / 8 / 9 | 当前对象设为 PBR / Gooch / Blinn-Phong |
-| 10 | 选择下一个着色对象 |
-| 11 | 切换持续 Ctrl 蹲伏状态 |
-| 12 / 13 / 14 | 全部对象设为 PBR / Gooch / Blinn-Phong |
+| 5 / 6 | 攻击 / 跳跃 |
+| 7 / 8 / 9 | 当前对象 PBR / Gooch / Blinn-Phong |
+| 10 | 下一个着色对象 |
+| 11 | 切换持续 Ctrl |
+| 12 / 13 / 14 | 全部对象 PBR / Gooch / Blinn-Phong |
+| 20 | Start Game |
+| 21 | 暂停 / 继续 |
+| 22 | 打开设置 |
+| 23 | 设置页返回 |
+| 24 | 玩家受到致命伤，进入 Defeat |
+| 25 | 清空当前波，验证无限波次生成 |
+| 26 | 玩家受到 25 伤害 |
+| 27 | 重开 |
+| 28 | 返回主菜单 |
+| 29 / 30 / 31 | 切换 Bloom / SSAO / FXAA |
+| 36 / 37 | 切换血量显示 / 调试信息 |
+| 38 | 设置页循环切换全场着色风格 |
 
-退出时 stderr 会打印最终动作、位置、水深、碰撞和命中计数。
+例如：
+
+    GLDX_PRESS_AT=0.5 GLDX_PRESS_KEY=22 output/IslandRoam       --freeze-at 2 --snapshot /tmp/settings.png --snap-at 3
+
+    GLDX_PRESS_AT=0.5 GLDX_PRESS_KEY=25 output/IslandRoam       --freeze-at 2 --snapshot /tmp/victory.png --snap-at 3
+
+`GLDX_ROCK_REPORT=1` 输出岩石参数，`GLDX_SWIM_TRACE=1` 输出游泳水线。角色默认读取 `src/assets/models/aigei/Lamy_Idol_Mark2_1.0.pmx`，模型不入 Git，缺失时显示占位角色。开始与重开使用确定性的陆地安全出生点，并有 5 秒保护；正常开始、重开、暂停恢复都不会补算菜单或暂停时间。

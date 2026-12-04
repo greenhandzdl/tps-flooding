@@ -62,6 +62,25 @@ void main() {
 }
 )GLSL";
 
+// Converts a 2:1 equirectangular image into a cube face using the same face
+// basis as the procedural sky and all later IBL passes.
+inline const char* kEquirectFragment = R"GLSL(#version 410 core
+in vec2 vUV;
+out vec4 FragColor;
+uniform sampler2D uImage;
+uniform vec3 uRight;
+uniform vec3 uUp;
+uniform vec3 uFacing;
+const float PI = 3.14159265359;
+void main() {
+    vec2 c = vUV * 2.0 - 1.0;
+    vec3 d = normalize(c.x * uRight + c.y * uUp + uFacing);
+    float u = atan(d.z, d.x) / (2.0 * PI) + 0.5;
+    float v = 1.0 - (asin(d.y) / PI + 0.5);
+    FragColor = vec4(texture(uImage, vec2(u, v)).rgb, 1.0);
+}
+)GLSL";
+
 // Cosine-weighted diffuse irradiance convolution.
 inline const char* kIrradianceFragment = R"GLSL(#version 410 core
 in vec2 vUV;
