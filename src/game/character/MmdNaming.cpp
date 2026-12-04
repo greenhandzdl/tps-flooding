@@ -1,3 +1,5 @@
+#include "gldx/gmf.hpp"
+
 // Module first, then the project header that uses its types: MmdNaming.h carries no
 // gldx includes (those entities belong to module `gldx`), so it only compiles once
 // `import gldx;` has been seen.

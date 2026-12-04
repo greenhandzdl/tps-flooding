@@ -1,7 +1,5 @@
 #pragma once
 
-#include <functional>
-
 #include "game/character/Character.h"
 #include "game/render/Shading.h"
 #include "game/app/KeyBindings.h"

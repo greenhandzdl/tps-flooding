@@ -1,8 +1,5 @@
 #pragma once
 
-#include <array>
-#include <string>
-
 #include <glm/glm.hpp>
 
 namespace game {

@@ -1,7 +1,5 @@
 #pragma once
 
-#include <string>
-
 namespace game::shaders {
 
 inline constexpr const char* kWaterVertex = R"GLSL(#version 410 core

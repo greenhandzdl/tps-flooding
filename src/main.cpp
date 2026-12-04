@@ -1,3 +1,5 @@
+#include "gldx/gmf.hpp"
+
 // Island Roam: a third-person scene built directly on gldx/gldxwin/gldxcli.
 //
 // Controls: WASD move, Shift run/boost, Ctrl crouch, Space jump, mouse camera,

@@ -16,6 +16,11 @@ on:
         options:
           - Release
           - Debug
+      run_smoke:
+        description: "在有显示环境的 runner 上运行 OpenGL 冒烟测试"
+        type: boolean
+        required: false
+        default: false
       release_tag:
         description: "Release 标签（留空则自动生成 ci-<日期>-<sha>）"
         type: string
@@ -198,7 +203,7 @@ jobs:
         run: cmake --build build --config "$BUILD_TYPE"
 
       - name: Smoke test
-        if: matrix.os != 'macos'
+        if: inputs.run_smoke && matrix.os != 'macos'
         shell: bash
         env:
           RUN_OS: ${{ matrix.os }}
@@ -211,10 +216,16 @@ jobs:
             "$EXE" --off hud --quit-after 1
           fi
 
-      - name: Verify macOS executable
-        if: matrix.os == 'macos'
+      - name: Verify build output
         shell: bash
-        run: test -x output/IslandRoam
+        env:
+          RUN_OS: ${{ matrix.os }}
+        run: |
+          if [ "$RUN_OS" = "Windows" ]; then
+            test -f output/IslandRoam.exe
+          else
+            test -x output/IslandRoam
+          fi
 
       # ------------------------------------------------------------------
       # MSVC 对象写出限制取证（仅 Windows，仅构建已失败时）

@@ -1,8 +1,5 @@
 #pragma once
 
-#include <array>
-#include <optional>
-
 #include "game/render/Shading.h"
 
 #include <glm/glm.hpp>

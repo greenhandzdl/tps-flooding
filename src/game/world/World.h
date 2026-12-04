@@ -1,11 +1,5 @@
 #pragma once
 
-#include <array>
-#include <cstdint>
-#include <memory>
-#include <optional>
-#include <vector>
-
 #include <glm/glm.hpp>
 
 #include "game/render/Shading.h"

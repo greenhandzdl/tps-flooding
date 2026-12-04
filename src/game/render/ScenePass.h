@@ -1,8 +1,5 @@
 #pragma once
 
-#include <array>
-#include <optional>
-
 namespace game {
 
 // Owns the optional scene shader programs and injects them into the engine's

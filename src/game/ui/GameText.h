@@ -1,7 +1,5 @@
 #pragma once
 
-#include <string_view>
-
 namespace game {
 
 // Every non-ASCII string used by the game UI and HUD. Font deduplicates this

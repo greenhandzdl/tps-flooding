@@ -28,6 +28,7 @@
 // Common standard-library headers the engine types are expressed with.
 #include <algorithm>
 #include <array>
+#include <atomic>
 #include <cfloat>
 #include <chrono>
 #include <cmath>

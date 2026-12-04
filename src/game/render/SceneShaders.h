@@ -1,7 +1,5 @@
 #pragma once
 
-#include <string>
-
 namespace game::shaders {
 
 // Shared std140 declaration for the game's instanced lighting variants.

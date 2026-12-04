@@ -1,3 +1,5 @@
+#include "gldx/gmf.hpp"
+
 #include "game/audio/AudioManager.h"
 
 #include <algorithm>

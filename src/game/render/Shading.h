@@ -1,10 +1,5 @@
 #pragma once
 
-#include <array>
-#include <cstddef>
-#include <optional>
-#include <string_view>
-
 namespace game {
 
 using ShadingMode = gldx::ShadingModel;

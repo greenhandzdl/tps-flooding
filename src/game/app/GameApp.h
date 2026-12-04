@@ -1,10 +1,5 @@
 #pragma once
 
-#include <cstdint>
-#include <memory>
-#include <optional>
-#include <string>
-
 #include "game/render/Shading.h"
 #include "game/app/GameHud.h"
 #include "game/app/Input.h"

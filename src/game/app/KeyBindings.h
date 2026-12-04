@@ -1,10 +1,5 @@
 #pragma once
 
-#include <algorithm>
-#include <array>
-#include <string_view>
-#include <vector>
-
 namespace game {
 
 enum class BindAction : std::size_t {

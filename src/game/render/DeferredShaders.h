@@ -1,7 +1,5 @@
 #pragma once
 
-#include <string>
-
 namespace game::deferred_shaders {
 
 inline constexpr const char* kSceneGBufferFragment = R"GLSL(#version 410 core

@@ -39,7 +39,6 @@
 // include from a consumer is a second declaration in the global module. The including
 // .cpp does `import gldx;` FIRST, then includes this file.
 
-#include <span>
 
 namespace game {
 
