@@ -30,20 +30,28 @@ struct MoveResult {
     bool collided = false;
 };
 
+enum class LampMode { Off, Dusk, Night };
+
 class World {
 public:
     bool Build(std::uint32_t seed, const gldx::Texture2D& placeholder);
     void Update(float dt, double time);
+    void Reset();
+    void BuildLamps();
+    [[nodiscard]] std::vector<gldx::PointLight> UpdateLamps(LampMode mode);
     void DrawInstances(gldx::RenderFrame& frame) const;
     void DrawInstancesGBuffer(const gldx::ShaderProgram& program,
                               const gldx::RenderFrame& frame) const;
+    void DrawInstancesDepth(const gldx::ShaderProgram& program) const;
     void SetShadingState(const ShadingState& shading) noexcept { shading_ = &shading; }
     void ApplyShading();
 
     [[nodiscard]] MoveResult ResolveMovement(glm::vec2 current, glm::vec2 delta,
                                              float radius, float feetY, bool grounded) const;
     [[nodiscard]] float GroundHeightAt(float x, float z, float feetY) const noexcept;
+    [[nodiscard]] glm::vec3 FindSafeSpawn(glm::vec2 preferred, float radius) const;
     [[nodiscard]] bool Attack(const glm::vec3& origin, const glm::vec3& forward);
+    [[nodiscard]] bool AttackProjectile(const glm::vec3& center, float radius);
 
     [[nodiscard]] Terrain& terrain() noexcept { return terrain_; }
     [[nodiscard]] const Terrain& terrain() const noexcept { return terrain_; }
@@ -78,6 +86,22 @@ private:
     std::vector<Obstacle> obstacles_;
     std::size_t treeCount_ = 0;
     std::size_t rockCount_ = 0;
+
+    struct Lamp {
+        gldx::SceneNode* pole = nullptr;
+        gldx::SceneNode* arm = nullptr;
+        gldx::SceneNode* shade = nullptr;
+        gldx::SceneNode* bulb = nullptr;
+        glm::vec3 position{0.0f};
+    };
+
+    gldx::Mesh lampPoleMesh_;
+    gldx::Mesh lampArmMesh_;
+    gldx::Mesh lampShadeMesh_;
+    gldx::Mesh lampBulbMesh_;
+    gldx::PbrMaterial lampPoleMaterial_;
+    gldx::PbrMaterial lampBulbMaterial_;
+    std::vector<Lamp> lamps_;
 
     gldx::Mesh targetMesh_;
     std::vector<Target> targets_;

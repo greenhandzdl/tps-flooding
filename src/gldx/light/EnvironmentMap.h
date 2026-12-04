@@ -32,6 +32,8 @@ public:
     // Render-thread only. Returns false (and logs) if any shader failed.
     bool Generate(const glm::vec3& sunDir,
                   int skySize = 256, int irradianceSize = 32, int prefilterSize = 256);
+    bool GenerateFromEquirect(const Texture2D& image,
+                             int skySize = 256, int irradianceSize = 32, int prefilterSize = 256);
 
     [[nodiscard]] bool valid() const noexcept { return sky_.valid() && irradiance_.valid()
                                                    && prefilter_.valid() && brdf_.valid(); }
@@ -49,6 +51,7 @@ public:
 private:
     bool Compile();
     void RenderSky();
+    void RenderSkyImage(const Texture2D& image);
     void RenderIrradiance();
     void RenderPrefilter();
     void RenderBrdf();
@@ -58,7 +61,7 @@ private:
     TextureCubeMap prefilter_;
     RenderTexture  brdf_;
 
-    ShaderProgram skyGenShader_, irradianceShader_, prefilterShader_, brdfShader_;
+    ShaderProgram skyGenShader_, skyImageShader_, irradianceShader_, prefilterShader_, brdfShader_;
     VertexArray   emptyVao_;   // attribute-less VAO for fullscreen-triangle draws
     Framebuffer   fbo_;
 

@@ -17,7 +17,8 @@ namespace {
 // so no HDR/MSAA/bloom chain has to exist just to put pixels on screen.
 void BeginSceneTarget(RenderFrame& f) {
     if (f.post) {
-        f.post->Resize(f.fbWidth, f.fbHeight, f.msaaSamples);
+        f.post->Resize(f.renderWidth > 0 ? f.renderWidth : f.fbWidth,
+                       f.renderHeight > 0 ? f.renderHeight : f.fbHeight, f.msaaSamples);
         f.post->BeginScene();
         return;
     }
@@ -30,6 +31,16 @@ void BeginSceneTarget(RenderFrame& f) {
 
 void ShadowPass::Execute(RenderFrame& f) {
     RenderContext::AssertRenderThread("ShadowPass::Execute");
+    if (std::getenv("GLDX_SHADOW_TRACE")) {
+        static bool logged = false;
+        if (!logged) {
+            logged = true;
+            std::fprintf(stderr, "[shadow] enabled=%d camera=%p map=%p depth=%p scene=%p\n",
+                         f.shadow.enabled ? 1 : 0, static_cast<const void*>(f.camera),
+                         static_cast<const void*>(f.shadow.map), static_cast<const void*>(f.shadow.depth),
+                         static_cast<const void*>(f.scene));
+        }
+    }
     if (!f.shadow.enabled || !f.camera || !f.shadow.map || !f.shadow.depth || !f.scene) return;
 
     f.shadow.map->Update(*f.camera, f.shadow.sunToward);
@@ -133,6 +144,15 @@ void GeometryPass::Execute(RenderFrame& f) {
         program->Set("uBrdfLut",    static_cast<int>(texunit::brdfLut));
         program->Set("uViewProj", f.viewProj);
         program->Set("uUseShadow", (f.shadow.enabled && f.shadow.map) ? 1 : 0);
+        if (std::getenv("GLDX_SHADOW_TRACE")) {
+            static bool logged = false;
+            if (!logged) {
+                logged = true;
+                std::fprintf(stderr, "[shadow] geometry use=%d valid=%d\n",
+                             (f.shadow.enabled && f.shadow.map) ? 1 : 0,
+                             f.shadow.map && f.shadow.map->valid() ? 1 : 0);
+            }
+        }
         program->Set("uUseIbl", (f.ibl.enabled && f.sky.env) ? 1 : 0);
     }
     glActiveTexture(GL_TEXTURE0 + texunit::shadowArray);
@@ -336,7 +356,7 @@ void PostProcessPass::Execute(RenderFrame& f) {
         f.post->SetBloomStrength(0.0f);
     }
     f.post->CompositeToLdr();
-    f.post->Present(f.useFxaa);
+    f.post->Present(f.useFxaa, f.fbWidth, f.fbHeight);
 }
 
 void DebugHudPass::Execute(RenderFrame& f) {

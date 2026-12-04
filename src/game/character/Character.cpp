@@ -69,7 +69,10 @@ void Character::StartLoad(std::string path) {
     loadStarted_ = true;
     const std::string pathCopy = modelPath_;
     loadFuture_ = std::async(std::launch::async, [pathCopy]() {
-        return gldx::ModelLoader::LoadSkinned(pathCopy);
+        return gldx::LoadSkinnedThroughCache(
+            pathCopy, gldx::ModelCacheOptions{}, [&pathCopy] {
+                return gldx::ModelLoader::LoadSkinned(pathCopy);
+            });
     });
 }
 
@@ -195,6 +198,28 @@ const char* Character::actionName() const noexcept {
     return current ? current->name() : "idle";
 }
 
+void Character::ResetForNewGame(glm::vec3 spawn) {
+    position_ = spawn;
+    forward_ = glm::vec3(0.0f, 0.0f, -1.0f);
+    yaw_ = 3.14159265359f;
+    verticalVelocity_ = 0.0f;
+    groundHeight_ = 0.0f;
+    waterDepth_ = 0.0f;
+    collisionCooldown_ = 0.0f;
+    grounded_ = true;
+    swimming_ = false;
+    jumpLaunched_ = false;
+    attackHitFired_ = false;
+    attackHitSignal_ = false;
+    collisionCount_ = 0;
+    debugAction_ = DebugAction::None;
+    if (ready_) {
+        machine_.Set(idle_.get());
+        gldx::ResetToRest(model_.skeleton(), localPose_);
+        model_.ComputePalette(localPose_);
+    }
+}
+
 glm::mat4 Character::WorldMatrix() const noexcept {
     return glm::translate(glm::mat4(1.0f), position_)
          * glm::rotate(glm::mat4(1.0f), yaw_, glm::vec3(0.0f, 1.0f, 0.0f));
@@ -204,6 +229,14 @@ bool Character::ConsumeAttackHit() noexcept {
     const bool value = attackHitSignal_;
     attackHitSignal_ = false;
     return value;
+}
+
+void Character::AimAt(const glm::vec3& direction) {
+    if (glm::dot(direction, direction) < 1.0e-8f) return;
+    const glm::vec3 normalized = glm::normalize(direction);
+    if (std::abs(normalized.x) + std::abs(normalized.z) > 1.0e-5f)
+        yaw_ = std::atan2(normalized.x, normalized.z);
+    forward_ = normalized;
 }
 
 void Character::RequestAttack() {

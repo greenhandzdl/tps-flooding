@@ -31,7 +31,7 @@ gldx::Texture2DDesc Solid(unsigned char r, unsigned char g, unsigned char b, boo
 
 CharacterPass::CharacterPass(Character& character, ShadingState& shading)
     : RenderPass("Character"), character_(character), shading_(shading) {
-    const char* fragments[] = {shaders::kCharacterFragment,
+    const std::string fragments[] = {shaders::kCharacterFragment,
                                shaders::kCharacterGoochFragment,
                                shaders::kCharacterBlinnPhongFragment};
     const char* labels[] = {"PBR", "Gooch", "Blinn-Phong"};

@@ -28,7 +28,7 @@ float Water::SurfaceHeight(float x, float z, double seconds) noexcept {
 
 bool Water::Init(const Terrain& terrain, const gldx::EnvironmentMap& environment) {
     environment_ = &environment;
-    const char* fragments[] = {shaders::kWaterFragment,
+    const std::string fragments[] = {shaders::kWaterFragment,
                                shaders::kWaterGoochFragment,
                                shaders::kWaterBlinnPhongFragment};
     const char* labels[] = {"PBR", "Gooch", "Blinn-Phong"};

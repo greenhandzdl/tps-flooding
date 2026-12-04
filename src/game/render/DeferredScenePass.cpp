@@ -186,9 +186,11 @@ void DeferredScenePass::DrawDeferred(gldx::RenderFrame& frame) {
 void DeferredScenePass::Execute(gldx::RenderFrame& frame) {
     gldx::RenderContext::AssertRenderThread("DeferredScenePass::Execute");
     if (!ready_ || !frame.camera || !frame.post) return;
-    Resize(frame.fbWidth, frame.fbHeight);
+    const int width = frame.renderWidth > 0 ? frame.renderWidth : frame.fbWidth;
+    const int height = frame.renderHeight > 0 ? frame.renderHeight : frame.fbHeight;
+    Resize(width, height);
     if (!ready_) return;
-    frame.post->Resize(frame.fbWidth, frame.fbHeight, 1);
+    frame.post->Resize(width, height, 1);
     DrawGBuffer(frame);
     if (ssaoEnabled_) DrawSsao(*frame.camera);
     DrawDeferred(frame);

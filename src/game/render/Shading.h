@@ -20,7 +20,8 @@ enum class ShadingObject : int {
     Target2 = 5,
     Character = 6,
     Water = 7,
-    Count = 8,
+    Enemies = 8,
+    Count = 9,
 };
 
 struct ShadingState {
@@ -75,6 +76,7 @@ inline void SetAllModes(ShadingState& state, ShadingMode mode) noexcept {
         case ShadingObject::Target2: return "Target 2";
         case ShadingObject::Character: return "Character";
         case ShadingObject::Water: return "Water";
+        case ShadingObject::Enemies: return "Enemies";
         default: return "Unknown";
     }
 }
@@ -97,6 +99,7 @@ ParseShadingObject(std::string_view value) noexcept {
     if (value == "target2" || value == "target-2") return ShadingObject::Target2;
     if (value == "character") return ShadingObject::Character;
     if (value == "water") return ShadingObject::Water;
+    if (value == "enemies" || value == "zombies") return ShadingObject::Enemies;
     return std::nullopt;
 }
 

@@ -35,17 +35,117 @@ const char* const kSystemFonts[] = {
     "/usr/share/fonts/TTF/DejaVuSansMono.ttf",
 };
 
+// Extra codepoints opt into faces that can cover CJK UI text. The original
+// list above remains the only candidate list for ASCII-only callers.
+const char* const kCjkSystemFonts[] = {
+    "/System/Library/Fonts/PingFang.ttc",
+    "/System/Library/Fonts/STHeiti Light.ttc",
+    "/System/Library/Fonts/STHeiti Medium.ttc",
+    "/System/Library/Fonts/Supplemental/Songti.ttc",
+    "C:/Windows/Fonts/msyh.ttc",
+    "C:/Windows/Fonts/msyhbd.ttc",
+    "C:/Windows/Fonts/simhei.ttf",
+    "/usr/share/fonts/opentype/noto/NotoSansCJK-Regular.ttc",
+    "/usr/share/fonts/noto-cjk/NotoSansCJK-Regular.ttc",
+    "/usr/share/fonts/truetype/noto/NotoSansCJK-Regular.ttc",
+    "/usr/share/fonts/opentype/noto/NotoSerifCJK-Regular.ttc",
+    "/usr/share/fonts/noto-cjk/NotoSerifCJK-Regular.ttc",
+};
+
+// Malformed input consumes only its lead byte, so a following valid ASCII
+// byte is never swallowed. Callers skip sequences for which this returns false.
+bool DecodeUtf8(std::string_view text, std::size_t& offset, int& codepoint) noexcept {
+    const auto first = static_cast<unsigned char>(text[offset]);
+    if (first < 0x80) {
+        codepoint = first;
+        ++offset;
+        return true;
+    }
+
+    int length = 0;
+    std::uint32_t value = 0;
+    std::uint32_t minimum = 0;
+    if (first >= 0xC2 && first <= 0xDF) {
+        length = 2; value = first & 0x1Fu; minimum = 0x80;
+    } else if (first >= 0xE0 && first <= 0xEF) {
+        length = 3; value = first & 0x0Fu; minimum = 0x800;
+    } else if (first >= 0xF0 && first <= 0xF4) {
+        length = 4; value = first & 0x07u; minimum = 0x10000;
+    } else {
+        ++offset;
+        return false;
+    }
+
+    if (text.size() - offset < static_cast<std::size_t>(length)) {
+        ++offset;
+        return false;
+    }
+    for (int i = 1; i < length; ++i) {
+        const auto next = static_cast<unsigned char>(text[offset + static_cast<std::size_t>(i)]);
+        if ((next & 0xC0u) != 0x80u) {
+            ++offset;
+            return false;
+        }
+        value = (value << 6) | (next & 0x3Fu);
+    }
+    if (value < minimum || value > 0x10FFFF || (value >= 0xD800 && value <= 0xDFFF)) {
+        ++offset;
+        return false;
+    }
+
+    codepoint = static_cast<int>(value);
+    offset += static_cast<std::size_t>(length);
+    return true;
+}
+
+std::vector<int> CollectCodepoints(std::string_view utf8Extra) {
+    std::vector<int> codepoints;
+    codepoints.reserve(static_cast<std::size_t>(Font::kNumGlyphs) + utf8Extra.size() / 2);
+    for (int cp = Font::kFirstChar; cp <= Font::kLastChar; ++cp) codepoints.push_back(cp);
+
+    // ASCII controls remain layout controls, not atlas entries. Valid non-ASCII
+    // codepoints are sorted and deduplicated for deterministic atlas contents.
+    std::size_t offset = 0;
+    int cp = 0;
+    while (offset < utf8Extra.size()) {
+        if (DecodeUtf8(utf8Extra, offset, cp) && cp > 0x7F) codepoints.push_back(cp);
+    }
+    const auto extraBegin = codepoints.begin() + Font::kNumGlyphs;
+    std::sort(extraBegin, codepoints.end());
+    codepoints.erase(std::unique(extraBegin, codepoints.end()), codepoints.end());
+    return codepoints;
+}
+
+bool HasAllExtraGlyphs(const Font& font, std::string_view utf8Extra) noexcept {
+    std::size_t offset = 0;
+    int cp = 0;
+    while (offset < utf8Extra.size()) {
+        if (!DecodeUtf8(utf8Extra, offset, cp) || cp <= 0x7F) continue;
+        const Font::Glyph* g = font.glyph(cp);
+        if (!g || !g->valid) return false;
+    }
+    return true;
+}
+
+std::string MissingGlyph(int codepoint) {
+    return "Font: missing glyph for codepoint " + std::to_string(codepoint);
+}
+
 } // namespace
 
-std::expected<void, std::string> Font::LoadFromFile(const std::string& path, float pixelSize) {
+std::expected<void, std::string> Font::LoadFromFile(const std::string& path, float pixelSize,
+                                                    std::string_view utf8Extra) {
     RenderContext::AssertRenderThread("Font::LoadFromFile");
+    if (!std::isfinite(pixelSize) || pixelSize < 1.0f || pixelSize > static_cast<float>(kAtlasH))
+        return std::unexpected("Font: invalid pixel size");
 
     std::ifstream file(path, std::ios::binary | std::ios::ate);
     if (!file) return std::unexpected("Font: cannot open " + path);
     const std::streamoff size = file.tellg();
     // tellg() yields -1 for a non-seekable stream; a crafted or oversized file
     // must never drive an unbounded allocation (crash / DoS). Bound it first.
-    constexpr std::streamoff kMaxFontBytes = 64LL * 1024 * 1024;   // 64 MB sanity limit
+    // CJK collections commonly exceed the old 64 MB ASCII-era limit.
+    constexpr std::streamoff kMaxFontBytes = 256LL * 1024 * 1024;  // 256 MB sanity limit
     if (size <= 0 || size > kMaxFontBytes)
         return std::unexpected("Font: invalid or oversized font file " + path);
     file.seekg(0, std::ios::beg);
@@ -53,10 +153,16 @@ std::expected<void, std::string> Font::LoadFromFile(const std::string& path, flo
     if (!file.read(reinterpret_cast<char*>(data.data()), size))
         return std::unexpected("Font: cannot read " + path);
 
+    const std::vector<int> codepoints = CollectCodepoints(utf8Extra);
+    loaded_ = false;
+    std::fill_n(glyphs_, kNumGlyphs, Glyph{});
+    extraGlyphs_.clear();
+    extraGlyphs_.reserve(codepoints.size() - static_cast<std::size_t>(kNumGlyphs));
+
     // Stage A: whatever rasteriser this build was configured with fills a
-    // single-channel coverage atlas and the glyph table that indexes it.
+    // single-channel coverage atlas and the glyph tables that index it.
     std::vector<unsigned char> coverage(static_cast<std::size_t>(kAtlasW) * kAtlasH, 0);
-    if (auto baked = Bake(data, pixelSize, coverage); !baked) return baked;
+    if (auto baked = Bake(data, pixelSize, codepoints, coverage); !baked) return baked;
 
     // Convert single-channel coverage -> RGBA (white, alpha = coverage) so the
     // shared sprite shader's `color * texture(...)` yields tinted text.
@@ -81,14 +187,20 @@ std::expected<void, std::string> Font::LoadFromFile(const std::string& path, flo
     return {};
 }
 
-std::expected<void, std::string> Font::LoadSystem(float pixelSize) {
-    if (loaded_) return {};
+std::expected<void, std::string> Font::LoadSystem(float pixelSize, std::string_view utf8Extra) {
+    if (loaded_ && HasAllExtraGlyphs(*this, utf8Extra)) return {};
     std::string tried = "Font: none of the system fonts loaded:";
-    for (const char* path : kSystemFonts) {
-        if (LoadFromFile(path, pixelSize)) return {};
-        tried += " ";
-        tried += path;
-    }
+    const auto tryFonts = [&](const char* const* paths, std::size_t count) -> bool {
+        for (std::size_t i = 0; i < count; ++i) {
+            if (LoadFromFile(paths[i], pixelSize, utf8Extra)) return true;
+            tried += " ";
+            tried += paths[i];
+        }
+        return false;
+    };
+    if (!utf8Extra.empty() &&
+        tryFonts(kCjkSystemFonts, sizeof(kCjkSystemFonts) / sizeof(kCjkSystemFonts[0]))) return {};
+    if (tryFonts(kSystemFonts, sizeof(kSystemFonts) / sizeof(kSystemFonts[0]))) return {};
     return std::unexpected(tried);
 }
 
@@ -98,24 +210,46 @@ const char* Font::backend() noexcept { return "stb_truetype"; }
 
 std::expected<void, std::string> Font::Bake(const std::vector<unsigned char>& data,
                                             float pixelSize,
+                                            const std::vector<int>& codepoints,
                                             std::vector<unsigned char>& coverage) {
     stbtt_fontinfo font;
     const int offset = stbtt_GetFontOffsetForIndex(data.data(), 0);
-    if (!stbtt_InitFont(&font, data.data(), offset))
+    if (offset < 0 || !stbtt_InitFont(&font, data.data(), offset))
         return std::unexpected("Font: unrecognised font file");
 
-    std::vector<stbtt_packedchar> baked(static_cast<std::size_t>(kNumGlyphs));
-    std::memset(baked.data(), 0, sizeof(stbtt_packedchar) * static_cast<std::size_t>(kNumGlyphs));
+    // Requested extras must not silently become .notdef. Preserve the original
+    // tolerant ASCII behaviour for arbitrary fonts.
+    for (std::size_t i = static_cast<std::size_t>(kNumGlyphs); i < codepoints.size(); ++i) {
+        if (stbtt_FindGlyphIndex(&font, codepoints[i]) == 0)
+            return std::unexpected(MissingGlyph(codepoints[i]));
+    }
+
+    std::vector<stbtt_packedchar> baked(codepoints.size());
+    std::memset(baked.data(), 0, sizeof(stbtt_packedchar) * baked.size());
 
     stbtt_pack_context pc;
     if (!stbtt_PackBegin(&pc, coverage.data(), kAtlasW, kAtlasH, 0, 1, nullptr))
         return std::unexpected("Font: atlas PackBegin failed");
     stbtt_PackSetOversampling(&pc, 2, 2);
     const int bakedSize = static_cast<int>(pixelSize);
+    // Keep the exact original ASCII pack call. Extra codepoints use stb's
+    // sparse array form in the same context and therefore the same atlas.
     if (!stbtt_PackFontRange(&pc, data.data(), 0, static_cast<float>(bakedSize),
                              kFirstChar, kNumGlyphs, baked.data())) {
         stbtt_PackEnd(&pc);
         return std::unexpected("Font: atlas overflow (glyphs do not fit)");
+    }
+    if (codepoints.size() > static_cast<std::size_t>(kNumGlyphs)) {
+        std::vector<int> extra(codepoints.begin() + kNumGlyphs, codepoints.end());
+        stbtt_pack_range range{};
+        range.font_size = static_cast<float>(bakedSize);
+        range.array_of_unicode_codepoints = extra.data();
+        range.num_chars = static_cast<int>(extra.size());
+        range.chardata_for_range = baked.data() + kNumGlyphs;
+        if (!stbtt_PackFontRanges(&pc, data.data(), 0, &range, 1)) {
+            stbtt_PackEnd(&pc);
+            return std::unexpected("Font: atlas overflow (glyphs do not fit)");
+        }
     }
     stbtt_PackEnd(&pc);
 
@@ -126,9 +260,12 @@ std::expected<void, std::string> Font::Bake(const std::vector<unsigned char>& da
     ascent_   = a * scale;
     lineGap_  = (a - d + lg) * scale;   // full line advance in bake pixels
 
-    for (int i = 0; i < kNumGlyphs; ++i) {
-        const stbtt_packedchar& b = baked[static_cast<std::size_t>(i)];
-        Glyph& g = glyphs_[i];
+    for (std::size_t i = 0; i < codepoints.size(); ++i) {
+        const stbtt_packedchar& b = baked[i];
+        const int codepoint = codepoints[i];
+        Glyph& g = (codepoint >= kFirstChar && codepoint <= kLastChar)
+                       ? glyphs_[codepoint - kFirstChar]
+                       : extraGlyphs_[codepoint];
         // b.x0/y0/x1/y1 are unsigned-short bitmap pixels in this stb version; divide
         // in float or the result truncates to 0 and every glyph samples atlas (0,0).
         g.u0 = static_cast<float>(b.x0) / kAtlasW; g.v0 = static_cast<float>(b.y0) / kAtlasH;
@@ -185,6 +322,7 @@ constexpr float ToPixels(FT_Pos v) { return static_cast<float>(v) / 64.0f; }
 
 std::expected<void, std::string> Font::Bake(const std::vector<unsigned char>& data,
                                             float pixelSize,
+                                            const std::vector<int>& codepoints,
                                             std::vector<unsigned char>& coverage) {
     Library lib;
     if (FT_Init_FreeType(&lib.handle))
@@ -221,14 +359,15 @@ std::expected<void, std::string> Font::Bake(const std::vector<unsigned char>& da
     // known before anything is placed, which is what makes the overflow check
     // below exact rather than "it failed somewhere in the range".
     int penX = kCellPad, penY = kCellPad, rowH = 0;
-    for (int i = 0; i < kNumGlyphs; ++i) {
-        Glyph& g = glyphs_[i];
-        const int codepoint = kFirstChar + i;
+    for (const int codepoint : codepoints) {
+        Glyph& g = (codepoint >= kFirstChar && codepoint <= kLastChar)
+                       ? glyphs_[codepoint - kFirstChar]
+                       : extraGlyphs_[codepoint];
 
-        // Index 0 is .notdef. Every real UI face maps the printable ASCII range,
-        // but a face that does not must yield a blank cell with a sane advance
-        // rather than a box in the middle of the atlas.
         const FT_UInt index = FT_Get_Char_Index(face.handle, static_cast<FT_UInt32>(codepoint));
+        if (index == 0 && codepoint > 0x7F) return std::unexpected(MissingGlyph(codepoint));
+        // Index 0 is .notdef. Preserve the original ASCII behaviour for a face
+        // that lacks one of the printable characters.
         if (FT_Load_Glyph(face.handle, index, kLoadFlags))
             return std::unexpected("Font: FT_Load_Glyph failed for codepoint " +
                                    std::to_string(codepoint));
@@ -254,6 +393,8 @@ std::expected<void, std::string> Font::Bake(const std::vector<unsigned char>& da
             continue;
         }
 
+        if (w + 2 * kCellPad > kAtlasW)
+            return std::unexpected("Font: atlas overflow (glyphs do not fit)");
         if (penX + w + kCellPad > kAtlasW) {   // next shelf
             penX = kCellPad;
             penY += rowH + kCellPad;
