@@ -2,6 +2,10 @@ name: Build & Release
 
 # 手动触发：Actions 页面 -> Build & Release -> Run workflow
 on:
+  push:
+    branches: [master, main]
+  pull_request:
+    branches: [master, main]
   workflow_dispatch:
     inputs:
       build_type:
@@ -39,6 +43,8 @@ permissions:
 env:
   TARGET_NAME: GLFW_Template
   OUTPUT_DIR_NAME: output
+  ASSETS_RELEASE: assets-v1
+  ASSETS_FILE: assets.zip
 
 jobs:
   build:
@@ -71,6 +77,19 @@ jobs:
           submodules: recursive
           fetch-depth: 0
 
+      - name: Download assets from GitHub Release
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release download "$ASSETS_RELEASE"             --repo "$GITHUB_REPOSITORY"             --pattern "$ASSETS_FILE"             --dir "$RUNNER_TEMP"
+          if [ "$RUNNER_OS" = "Windows" ]; then
+            tar -xf "$RUNNER_TEMP/$ASSETS_FILE" -C "$GITHUB_WORKSPACE"
+          else
+            unzip -o "$RUNNER_TEMP/$ASSETS_FILE" -d "$GITHUB_WORKSPACE"
+          fi
+          test -d "$GITHUB_WORKSPACE/src/assets"
+
       # ------------------------------------------------------------------
       # 依赖安装：Linux
       #   gldx 是 C++20 named module，需要成熟的模块实现 + clang-scan-deps，
@@ -89,7 +108,7 @@ jobs:
           sudo apt-get install -y \
             libglfw3-dev libglm-dev \
             libgl1-mesa-dev xorg-dev \
-            ninja-build python3-jinja2 wget
+            ninja-build python3-jinja2 wget xvfb
           sudo apt-get remove -y cmake || true
           sudo apt-get install -y cmake
           # 固定较新的 Clang（named modules + clang-scan-deps）
@@ -160,7 +179,7 @@ jobs:
       - name: Configure
         shell: bash
         env:
-          BUILD_TYPE: ${{ inputs.build_type }}
+          BUILD_TYPE: ${{ inputs.build_type || 'Release' }}
           RUN_OS: ${{ matrix.os }}
         run: |
           # 用数组传参，避免 $VCPKG_ROOT 中含空格的路径（如
@@ -175,8 +194,21 @@ jobs:
       - name: Build
         shell: bash
         env:
-          BUILD_TYPE: ${{ inputs.build_type }}
+          BUILD_TYPE: ${{ inputs.build_type || 'Release' }}
         run: cmake --build build --config "$BUILD_TYPE"
+
+      - name: Smoke test
+        shell: bash
+        env:
+          RUN_OS: ${{ matrix.os }}
+        run: |
+          EXE="output/IslandRoam"
+          if [ "$RUN_OS" = "Windows" ]; then EXE="output/IslandRoam.exe"; fi
+          if [ "$RUN_OS" = "Linux" ]; then
+            xvfb-run -a "$EXE" --off hud --quit-after 1
+          else
+            "$EXE" --off hud --quit-after 1
+          fi
 
       # ------------------------------------------------------------------
       # MSVC 对象写出限制取证（仅 Windows，仅构建已失败时）
@@ -264,6 +296,7 @@ jobs:
   # ======================================================================
   release:
     name: Create Release
+    if: github.event_name == 'workflow_dispatch'
     needs: build
     runs-on: ubuntu-latest
     steps:
