@@ -404,6 +404,12 @@ PlayerResult RunPlayer(const std::string& path, float volume,
     (void)stopMarker;
     const pid_t pid = fork();
     if (pid == 0) {
+        // The system players print a long ALSA/JACK probe report when no
+        // sound device exists. Our own structured line reports the failure,
+        // so keep the child quiet to avoid flooding the logs.
+        if (std::FILE* sink = std::freopen("/dev/null", "w", stderr)) {
+            (void)sink;
+        }
 #ifdef __APPLE__
         char level[16];
         std::snprintf(level, sizeof(level), "%.3f", volume);
