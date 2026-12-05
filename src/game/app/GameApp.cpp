@@ -206,9 +206,13 @@ GameApp::GameApp(gldx::win::Window& window, GameOptions options)
         std::fprintf(stderr, "[game] HUD font disabled: %s\n", loadedFont.error().c_str());
     }
     if (!menu_.Init()) {
-        std::fprintf(stderr, "[game] menu initialization failed\n");
-        valid_ = false;
-        return;
+        // A machine without any system font must still run the 3D scene. The
+        // menu text is unavailable, so continue straight into the game instead
+        // of aborting the whole application.
+        std::fprintf(stderr,
+            "[game] menu initialization failed (no usable system font); "
+            "continuing without menu text\n");
+        options_.forceMenu = false;
     }
     if (!world_.Build(options_.seed, white_) || !zombies_.Init()) {
         valid_ = false;

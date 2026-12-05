@@ -122,7 +122,8 @@ jobs:
             libglfw3-dev libglm-dev \
             libgl1-mesa-dev xorg-dev \
             ninja-build python3-jinja2 wget xvfb xauth libgl1-mesa-dri \
-            libxkbcommon-x11-0 xkb-data x11-utils
+            libxkbcommon-x11-0 xkb-data x11-utils \
+            fonts-noto-cjk fonts-dejavu-core
           sudo apt-get remove -y cmake || true
           sudo apt-get install -y cmake
           # 固定较新的 Clang（named modules + clang-scan-deps）
