@@ -220,7 +220,7 @@ jobs:
           RUN_OS: ${{ matrix.os }}
         run: |
           EXE="output/IslandRoam"
-          if [ "$RUN_OS" = "Windows" ]; then EXE="output/IslandRoam.exe"; fi
+          if [ "$RUN_OS" = "windows" ]; then EXE="output/IslandRoam.exe"; fi
           mkdir -p ci-logs
           "$EXE" --self-test 2>&1 | tee "ci-logs/selftest-$RUN_OS.log"
           STATUS=${PIPESTATUS[0]}
@@ -237,11 +237,11 @@ jobs:
           RUN_OS: ${{ matrix.os }}
         run: |
           EXE="output/IslandRoam"
-          if [ "$RUN_OS" = "Windows" ]; then EXE="output/IslandRoam.exe"; fi
+          if [ "$RUN_OS" = "windows" ]; then EXE="output/IslandRoam.exe"; fi
           mkdir -p ci-logs
           LOG="ci-logs/run-$RUN_OS.log"
           set +e
-          if [ "$RUN_OS" = "Linux" ]; then
+          if [ "$RUN_OS" = "linux" ]; then
             # Start Xvfb directly instead of through xvfb-run: the helper's
             # xauth cookie is rejected by some runner images, so XOpenDisplay
             # (and therefore glfwInit) fails before anything is rendered.
@@ -301,7 +301,7 @@ jobs:
         env:
           RUN_OS: ${{ matrix.os }}
         run: |
-          if [ "$RUN_OS" = "Windows" ]; then
+          if [ "$RUN_OS" = "windows" ]; then
             test -f output/IslandRoam.exe
           else
             test -x output/IslandRoam
