@@ -122,7 +122,7 @@ jobs:
             libglfw3-dev libglm-dev \
             libgl1-mesa-dev xorg-dev \
             ninja-build python3-jinja2 wget xvfb xauth libgl1-mesa-dri \
-            libxkbcommon-x11-0 xkb-data
+            libxkbcommon-x11-0 xkb-data x11-utils
           sudo apt-get remove -y cmake || true
           sudo apt-get install -y cmake
           # 固定较新的 Clang（named modules + clang-scan-deps）
@@ -248,6 +248,11 @@ jobs:
             Xvfb :99 -screen 0 1280x720x24 -nolisten tcp > ci-logs/xvfb.log 2>&1 &
             XVFB_PID=$!
             sleep 3
+            {
+              echo "xvfb pid=$XVFB_PID"
+              ps -p $XVFB_PID -o pid,cmd 2>&1 || echo "Xvfb process is not running"
+              xdpyinfo -display :99 2>&1 | head -8 || echo "xdpyinfo could not reach :99"
+            } >> ci-logs/xvfb.log 2>&1
             DISPLAY=:99 LIBGL_ALWAYS_SOFTWARE=1 GALLIUM_DRIVER=llvmpipe \
               "$EXE" --off hud --freeze-at 2 --snapshot "ci-logs/frame-$RUN_OS.png" \
               --snap-at 3 --quit-after 4 > "$LOG" 2>&1
