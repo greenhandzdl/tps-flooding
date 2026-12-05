@@ -59,7 +59,7 @@ if(CMAKE_CXX_COMPILER OR CMAKE_C_COMPILER)
     gldx_heal_compiler_helper(CMAKE_CXX_COMPILER_RANLIB "${GLDX_CXX_TOOL_DIR}" llvm-ranlib)
 endif()
 
-project(GLFW_Template VERSION 0.2.0 LANGUAGES C CXX)
+project(GLFW_Template VERSION 0.2.1 LANGUAGES C CXX)
 
 set(CMAKE_CXX_STANDARD 23)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
@@ -80,6 +80,7 @@ set(CMAKE_RUNTIME_OUTPUT_DIRECTORY ${CMAKE_SOURCE_DIR}/${GLDX_OUTPUT_DIR_NAME})
 
 # The template demos remain available, but game-only builds can skip all 28 of them.
 option(GLDX_BUILD_DEMOS "Build the template feature demos" ON)
+option(GLDX_BUNDLE_ASSETS "Copy runtime assets next to the game executable" ON)
 
 # Primary executable name, kept stable so the CI artifact GLFW_Template-<platform>
 # is unaffected. Consumed by src/CMakeLists.txt.

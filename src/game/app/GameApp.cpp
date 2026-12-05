@@ -314,12 +314,14 @@ void GameApp::CloseMap() {
 void GameApp::TeleportToAnchor(glm::vec2 anchor) {
     if (!map_) return;
     const glm::vec3 safe = world_.FindSafeSpawn(anchor, 0.34f);
+    // The map callback runs with the map's GL context current. Restore the
+    // scene context before rebuilding terrain and instanced GPU resources.
+    CloseMap();
     character_.ResetForNewGame(safe);
     world_.SetFocus(anchor);
     spawnInvulnerability_ = 5.0f;
     if (std::getenv("GLDX_GAME_TRACE"))
         std::fprintf(stderr, "[map] teleport to %.2f %.2f %.2f\n", safe.x, safe.y, safe.z);
-    CloseMap();
 }
 
 void GameApp::SetScreen(Screen screen) {
@@ -978,7 +980,8 @@ void GameApp::OnFrame(gldx::win::FrameInfo& info) {
         static double cpuMs = 0.0;
         cpuMs += std::chrono::duration<double, std::milli>(
             std::chrono::steady_clock::now() - profileStart).count();
-        if (++frames == 120) {
+        const int profileEvery = std::getenv("GLDX_PROFILE_EVERY") ? 1 : 120;
+        if (++frames == profileEvery) {
             std::fprintf(stderr, "[profile] frame cpu %.2f ms | wall dt %.2f ms | smoothed fps %.1f | screen %d\n",
                          cpuMs / frames, info.dt * 1000.0, info.smoothedFps, static_cast<int>(menu_.screen()));
             frames = 0;

@@ -36,10 +36,10 @@ struct GameOptions {
     bool showHud = true;
     bool water = true;
     bool shadows = true;
-    int shadowResolution = 1024;
+    int shadowResolution = 512;
     RenderPipeline pipeline = RenderPipeline::Forward;
     int msaaSamples = 1; // smooth default; forward also supports 2x/4x
-    float renderScale = 0.70f;
+    float renderScale = 0.55f;
     SceneTime scene = SceneTime::Day;
     WeatherType weather = WeatherType::Clear;
     bool ssao = true;

@@ -66,7 +66,7 @@
 | `--pipeline forward`（默认） | 原前向路径，默认 1x MSAA + FXAA，优先保证菜单与战斗流畅度；支持 `--msaa 1`、`2`、`4` |
 | `--pipeline hybrid` | 单采样 G-buffer、静态 deferred lighting、可选 SSAO；角色/水面 forward；默认 FXAA |
 
-`--off ssao` 可关闭环境光遮蔽，`--off fxaa` 可关闭后期抗锯齿。Hybrid 与 MSAA 不混用；请求 `--pipeline hybrid --msaa 4` 会明确报错。FXAA 在 gamma 后的 LDR 阶段执行，HUD 随后绘制，因此文字不会被柔化。默认场景渲染分辨率为 70%，HUD/菜单保持原生分辨率；`--render-scale 0.5..1.0` 可调整，设置页也可循环 100/85/75/60%。
+`--off ssao` 可关闭环境光遮蔽，`--off fxaa` 可关闭后期抗锯齿。Hybrid 与 MSAA 不混用；请求 `--pipeline hybrid --msaa 4` 会明确报错。FXAA 在 gamma 后的 LDR 阶段执行，HUD 随后绘制，因此文字不会被柔化。默认场景渲染分辨率为 55%，HUD/菜单保持原生分辨率；`--render-scale 0.5..1.0` 可调整，设置页也可循环 100/85/75/60%。
 
 生命恢复默认延迟 4 秒、速率 3 HP/s、上限 100 HP，可用 `--regen-delay 秒`、`--regen-rate HP/s`、`--regen-cap HP` 调整；设为 0 可关闭恢复。
 

@@ -377,7 +377,7 @@ void World::BuildDistantLamps(glm::vec2 focus) {
             const float distance = glm::distance(glm::vec2(x, z), focus);
             if (distance > 204.0f) continue;
             const float ground = terrain_.HeightAt(x, z);
-            if (ground < Terrain::kWaterLevel + 0.55f || terrain_.NormalAt(x, z).y < 0.75f)
+            if (ground < Terrain::kWaterLevel + 0.55f || terrain_.NormalAt(x, z).y < 0.55f)
                 continue;
             const glm::vec3 bulbPosition(x, ground + 2.18f, z);
             distantLampPositions_.push_back(bulbPosition);
@@ -472,6 +472,8 @@ std::vector<gldx::PointLight> World::UpdateLamps(LampMode mode) {
         lamp.bulb->visible = visible;
         lamp.interior->visible = visible;
         if (!visible) continue;
+        if (glm::distance(glm::vec2(lamp.position.x, lamp.position.z), focus_) > 24.0f)
+            continue; // Do not upload lights that cannot affect the player.
         lights.push_back({lamp.position, 24.0f,
                           glm::vec3(1.0f, 0.55f, 0.22f),
                           mode == LampMode::Night ? 24.0f : 4.0f});
@@ -480,18 +482,19 @@ std::vector<gldx::PointLight> World::UpdateLamps(LampMode mode) {
         std::vector<std::pair<float, glm::vec3>> candidates;
         for (const auto& position : distantLampPositions_) {
             const float distance = glm::distance(glm::vec2(position.x, position.z), focus_);
-            if (distance <= 96.0f) candidates.emplace_back(distance, position);
+            if (distance <= 22.0f) candidates.emplace_back(distance, position);
         }
         std::sort(candidates.begin(), candidates.end(), [](const auto& a, const auto& b) {
             return a.first < b.first;
         });
-        const std::size_t count = std::min<std::size_t>(24, candidates.size());
+        const std::size_t count = std::min<std::size_t>(4, candidates.size());
         for (std::size_t i = 0; i < count; ++i) {
             lights.push_back({candidates[i].second, 22.0f,
                               glm::vec3(1.0f, 0.55f, 0.22f),
                               mode == LampMode::Night ? 8.0f : 2.0f});
         }
     }
+    if (lights.size() > 8) lights.resize(8);
     return lights;
 }
 

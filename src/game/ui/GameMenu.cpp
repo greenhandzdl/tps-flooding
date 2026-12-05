@@ -465,7 +465,6 @@ void GameMenu::Rebuild(float width, float height, const MenuVisualState& state) 
         const auto Right = [&] { return RowAt(1, right++); };
 
         AddSectionHeader(Left(), "界面设置");
-        AddCommand(Left(), "键位绑定", MenuAction::OpenBindings, EntryTone::Primary);
         AddToggle(Left(), "血量显示", state.showVitals, MenuAction::ToggleVitals);
         AddToggle(Left(), "调试信息", state.showDebug, MenuAction::ToggleDebug);
         ++left;
@@ -495,6 +494,7 @@ void GameMenu::Rebuild(float width, float height, const MenuVisualState& state) 
                   MenuAction::SetSfxVolume);
         ++right;
         AddSectionHeader(Right(), "游戏设置");
+        AddCommand(Right(), "键位绑定", MenuAction::OpenBindings, EntryTone::Primary);
         const float buttonWidth = 52.0f * s;
         const float buttonGap = 12.0f * s;
         AddStepperRow(Right(), buttonWidth, buttonGap, "鼠标灵敏度",

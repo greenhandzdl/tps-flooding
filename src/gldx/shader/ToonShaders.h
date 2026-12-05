@@ -32,7 +32,8 @@ vec3 ToonCoolTint(vec3 albedo, float ndl) {
 inline constexpr const char* kLightFalloff = R"GLSL(
 float LightFalloff(float distance, float range) {
     float t = clamp(1.0 - distance / max(range, 0.001), 0.0, 1.0);
-    return (t * t) / (1.0 + 2.0 * distance * distance);
+    float window = t * t;
+    return window / (1.0 + 0.09 * distance + 0.032 * distance * distance);
 }
 )GLSL";
 
