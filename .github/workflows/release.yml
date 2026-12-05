@@ -50,7 +50,7 @@ env:
   TARGET_NAME: GLFW_Template
   OUTPUT_DIR_NAME: output
   ASSETS_RELEASE: assets-v2
-  ASSETS_FILE: assets.zip
+  ASSETS_FILE: assets-v2.zip
 
 jobs:
   build:
@@ -88,7 +88,14 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          gh release download "$ASSETS_RELEASE"             --repo "$GITHUB_REPOSITORY"             --pattern "$ASSETS_FILE"             --dir "$RUNNER_TEMP"
+          gh release download "$ASSETS_RELEASE" \
+            --repo "$GITHUB_REPOSITORY" \
+            --pattern "$ASSETS_FILE" \
+            --dir "$RUNNER_TEMP" \
+            || gh release download "$ASSETS_RELEASE" \
+            --repo "$GITHUB_REPOSITORY" \
+            --pattern "assets.zip" \
+            --dir "$RUNNER_TEMP"
           if [ "$RUNNER_OS" = "Windows" ]; then
             powershell.exe -NoProfile -Command 'Expand-Archive -LiteralPath "$env:RUNNER_TEMP/$env:ASSETS_FILE" -DestinationPath "$env:GITHUB_WORKSPACE" -Force'
           else
