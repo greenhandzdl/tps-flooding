@@ -46,12 +46,9 @@ int RunSelfTest(const char* modelPath) {
 
     const std::filesystem::path skybox("src/assets/skybox");
     Check(Exists(skybox), "skybox-directory", skybox.string());
-    Check(Exists(skybox / "卡通动漫天空盒三渲二HDRI贴图Skybox 03_爱给网_aigei_com.png"),
-          "skybox-day", "Skybox 03");
-    Check(Exists(skybox / "卡通动漫天空盒三渲二HDRI贴图Skybox 05b_爱给网_aigei_com.png"),
-          "skybox-sunset", "Skybox 05b");
-    Check(Exists(skybox / "卡通动漫天空盒三渲二HDRI贴图Skybox 09_爱给网_aigei_com.png"),
-          "skybox-night", "Skybox 09");
+    Check(Exists(skybox / "skybox_day.png"), "skybox-day", "skybox_day.png");
+    Check(Exists(skybox / "skybox_sunset.png"), "skybox-sunset", "skybox_sunset.png");
+    Check(Exists(skybox / "skybox_night.png"), "skybox-night", "skybox_night.png");
 
     const std::filesystem::path fx("src/assets/fx");
     Check(Exists(fx / "rain.png"), "weather-rain-texture", "rain.png");

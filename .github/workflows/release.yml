@@ -49,7 +49,7 @@ permissions:
 env:
   TARGET_NAME: GLFW_Template
   OUTPUT_DIR_NAME: output
-  ASSETS_RELEASE: assets-v1
+  ASSETS_RELEASE: assets-v2
   ASSETS_FILE: assets.zip
 
 jobs:
@@ -233,7 +233,10 @@ jobs:
           mkdir -p ci-logs
           set +e
           if [ "$RUN_OS" = "Linux" ]; then
-            xvfb-run -a -s "-screen 0 1280x720x24" env LIBGL_ALWAYS_SOFTWARE=1 \
+            # GLFW 3.4 probes Wayland before X11 when libwayland is present.
+            # GitHub runners have the library but no compositor, so glfwInit
+            # fails under Xvfb unless the platform is pinned to X11.
+            xvfb-run -a -s "-screen 0 1280x720x24" env LIBGL_ALWAYS_SOFTWARE=1 GLFW_PLATFORM=x11 \
               "$EXE" --off hud --freeze-at 2 --snapshot "ci-logs/frame-$RUN_OS.png" --snap-at 3 --quit-after 4 \
               > "ci-logs/run-$RUN_OS.log" 2>&1
           else
@@ -243,6 +246,12 @@ jobs:
           STATUS=$?
           set -e
           cat "ci-logs/run-$RUN_OS.log"
+          if [ "$RUN_OS" = "Linux" ]; then
+            echo "::group::display diagnostics"
+            ldd "$EXE" | grep -i 'not found' || echo "all shared libraries resolved"
+            xvfb-run -a sh -c 'echo "DISPLAY=$DISPLAY"; xdpyinfo -display "$DISPLAY" | head -5' || echo "xdpyinfo unavailable"
+            echo "::endgroup::"
+          fi
           if grep -qiE 'gldxwin: failed|shader.*error|GL_INVALID|uncaught exception|segmentation fault' "ci-logs/run-$RUN_OS.log"; then
             echo "::error::runtime log contains a fatal marker on $RUN_OS"
             exit 1

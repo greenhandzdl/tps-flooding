@@ -765,11 +765,13 @@ void GameApp::UpdateCamera(int fbWidth, int fbHeight) {
 }
 
 bool GameApp::LoadSkyTexture(SceneTime scene) {
-    const char* filename = "卡通动漫天空盒三渲二HDRI贴图Skybox 03_爱给网_aigei_com.png";
+    // ASCII-only file names keep the loader working on Windows, where a
+    // narrow ANSI code page cannot address the original Chinese names.
+    const char* filename = "skybox_day.png";
     if (scene == SceneTime::Sunset)
-        filename = "卡通动漫天空盒三渲二HDRI贴图Skybox 05b_爱给网_aigei_com.png";
+        filename = "skybox_sunset.png";
     else if (scene == SceneTime::Night)
-        filename = "卡通动漫天空盒三渲二HDRI贴图Skybox 09_爱给网_aigei_com.png";
+        filename = "skybox_night.png";
     const std::string path = std::string("src/assets/skybox/") + filename;
     auto image = gldx::LoadImageToDesc(path, 4);
     if (!image) {
