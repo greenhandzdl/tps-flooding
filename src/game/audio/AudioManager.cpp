@@ -411,7 +411,13 @@ PlayerResult RunPlayer(const std::string& path, float volume,
         execlp("afplay", "afplay", "-v", level, path.c_str(),
                static_cast<char*>(nullptr));
 #else
-        execlp("aplay", "aplay", "-q", path.c_str(), static_cast<char*>(nullptr));
+        // aplay only understands PCM/WAV; MP3 needs mpg123. Pick by
+        // extension so the user-supplied MP3 tracks really play on Linux.
+        if (IsMp3(path)) {
+            execlp("mpg123", "mpg123", "-q", path.c_str(), static_cast<char*>(nullptr));
+        } else {
+            execlp("aplay", "aplay", "-q", path.c_str(), static_cast<char*>(nullptr));
+        }
 #endif
         _exit(127);
     }
@@ -547,6 +553,7 @@ void AudioManager::StartMusic(std::string_view track) {
     }
 
     musicTrack_ = std::string(track);
+    musicFailed_.store(false);
     stopMusic_.store(false);
     musicActive_.store(true);
     musicStopFile_ = MakeStopMarkerPath();
@@ -556,6 +563,7 @@ void AudioManager::StartMusic(std::string_view track) {
                       musicStopFile_);
 
     musicThread_ = std::thread([this, path, stopFile = musicStopFile_] {
+        int failures = 0;
         while (!stopMusic_.load()) {
             const PlayerResult result =
                 RunPlayer(path, master_.load() * music_.load(), stopMusic_, musicPid_,
@@ -574,7 +582,17 @@ void AudioManager::StartMusic(std::string_view track) {
 #else
                 LogPlaybackFailure("music", path);
 #endif
-                break;
+                ++failures;
+                if (failures >= 2) {
+                    // Stop retrying: the frame loop calls StartMusic every frame
+                    // and an immediate player failure would otherwise spin.
+                    musicFailed_.store(true);
+                    musicEnabled_.store(false);
+                    break;
+                }
+                // Back off before retrying so a broken player cannot spin.
+                for (int i = 0; i < 20 && !stopMusic_.load(); ++i)
+                    std::this_thread::sleep_for(std::chrono::milliseconds(100));
             }
         }
         musicActive_.store(false);
