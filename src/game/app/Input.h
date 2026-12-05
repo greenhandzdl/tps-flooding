@@ -24,7 +24,7 @@ public:
 
     bool showHud = true;
     bool showVitals = true;
-    bool showDebug = true;
+    bool showDebug = false;
     std::function<void(ShadingMode)> onShadingMode;
     std::function<void(ShadingMode)> onShadingAll;
     std::function<void()> onNextObject;

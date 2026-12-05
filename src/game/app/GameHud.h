@@ -35,7 +35,7 @@ struct Telemetry {
     bool captured = false;
     bool showHud = true;
     bool showVitals = true;
-    bool showDebug = true;
+    bool showDebug = false;
     std::size_t trees = 0;
     std::size_t rocks = 0;
 };

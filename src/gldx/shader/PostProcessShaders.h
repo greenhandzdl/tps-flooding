@@ -81,6 +81,7 @@ uniform float     uBloomStrength;
 uniform float     uExposure;
 uniform float     uAnimeStrength;
 uniform float     uOutlineStrength;
+uniform vec2      uSceneTexel;
 
 float Luma(vec3 color) {
     return dot(color, vec3(0.2126, 0.7152, 0.0722));
@@ -103,15 +104,32 @@ vec3 ACESFilm(vec3 x) {
 void main() {
     vec3 color = texture(uScene, vUV).rgb;
     float centerLuma = Luma(color);
-    // Derivative-based ink edges avoid four extra texture reads per pixel.
-    float edge = fwidth(centerLuma) * 1.35;
-    float ink = smoothstep(0.015, 0.060, edge) * uOutlineStrength;
-    color *= mix(vec3(1.0), vec3(0.62, 0.70, 0.86), ink);
+
+    // Roberts-cross style edge detect. The four extra samples are skipped
+    // entirely when the outline is disabled, so the toggle costs nothing in
+    // the default path and the visible difference is unmistakable.
+    float ink = 0.0;
+    if (uOutlineStrength > 0.0) {
+        vec2 t = uSceneTexel * 1.25;
+        float l0 = Luma(texture(uScene, vUV + vec2( t.x,  t.y)).rgb);
+        float l1 = Luma(texture(uScene, vUV + vec2(-t.x,  t.y)).rgb);
+        float l2 = Luma(texture(uScene, vUV + vec2( t.x, -t.y)).rgb);
+        float l3 = Luma(texture(uScene, vUV + vec2(-t.x, -t.y)).rgb);
+        float diff = max(max(abs(centerLuma - l0), abs(centerLuma - l1)),
+                         max(abs(centerLuma - l2), abs(centerLuma - l3)));
+        // A wide response band keeps both strong silhouettes and gentle
+        // terrain ridges visible; the ink colour is applied after tonemapping
+        // so the line stays crisp instead of being washed out by ACES.
+        ink = smoothstep(0.035, 0.22, diff) * clamp(uOutlineStrength, 0.0, 1.0);
+    }
+
     color += texture(uBloom, vUV).rgb * uBloomStrength;
     color *= uExposure;
     color = DreamGrade(color, uAnimeStrength);
     color = ACESFilm(color);
     color = pow(color, vec3(1.0 / 2.2));
+    // Deep indigo ink reads as a drawn contour over both bright and dark areas.
+    color = mix(color, vec3(0.10, 0.12, 0.22), clamp(ink, 0.0, 1.0));
     FragColor = vec4(color, 1.0);
 }
 )GLSL";

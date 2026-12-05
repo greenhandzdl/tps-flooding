@@ -62,7 +62,7 @@ struct MenuVisualState {
     bool anime = true;
     bool outline = true;
     bool showVitals = true;
-    bool showDebug = true;
+    bool showDebug = false;
     int shading = 0;
     float renderScale = 0.70f;
     int scene = 0;

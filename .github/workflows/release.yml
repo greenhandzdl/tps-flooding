@@ -203,19 +203,62 @@ jobs:
           BUILD_TYPE: ${{ inputs.build_type || 'Release' }}
         run: cmake --build build --config "$BUILD_TYPE"
 
-      - name: Smoke test
-        if: inputs.run_smoke && matrix.os != 'macos'
+      # ------------------------------------------------------------------
+      # 运行验证：三平台都必须真的跑起来并留下可抓取的日志
+      # ------------------------------------------------------------------
+      - name: Run headless self-test
         shell: bash
         env:
           RUN_OS: ${{ matrix.os }}
         run: |
           EXE="output/IslandRoam"
           if [ "$RUN_OS" = "Windows" ]; then EXE="output/IslandRoam.exe"; fi
-          if [ "$RUN_OS" = "Linux" ]; then
-            xvfb-run -a -s "-screen 0 1280x720x24" env LIBGL_ALWAYS_SOFTWARE=1 "$EXE" --off hud --quit-after 1
-          else
-            "$EXE" --off hud --quit-after 1
+          mkdir -p ci-logs
+          "$EXE" --self-test 2>&1 | tee "ci-logs/selftest-$RUN_OS.log"
+          STATUS=${PIPESTATUS[0]}
+          if grep -q '\[selftest\] FAIL' "ci-logs/selftest-$RUN_OS.log"; then
+            echo "::error::self-test reported a failure on $RUN_OS"
+            exit 1
           fi
+          exit $STATUS
+
+      - name: Run windowed smoke test and capture logs
+        if: matrix.os != 'macos'
+        shell: bash
+        env:
+          RUN_OS: ${{ matrix.os }}
+        run: |
+          EXE="output/IslandRoam"
+          if [ "$RUN_OS" = "Windows" ]; then EXE="output/IslandRoam.exe"; fi
+          mkdir -p ci-logs
+          set +e
+          if [ "$RUN_OS" = "Linux" ]; then
+            xvfb-run -a -s "-screen 0 1280x720x24" env LIBGL_ALWAYS_SOFTWARE=1 \
+              "$EXE" --off hud --freeze-at 2 --snapshot "ci-logs/frame-$RUN_OS.png" --snap-at 3 --quit-after 4 \
+              > "ci-logs/run-$RUN_OS.log" 2>&1
+          else
+            "$EXE" --off hud --freeze-at 2 --snapshot "ci-logs/frame-$RUN_OS.png" --snap-at 3 --quit-after 4 \
+              > "ci-logs/run-$RUN_OS.log" 2>&1
+          fi
+          STATUS=$?
+          set -e
+          cat "ci-logs/run-$RUN_OS.log"
+          if grep -qiE 'gldxwin: failed|shader.*error|GL_INVALID|uncaught exception|segmentation fault' "ci-logs/run-$RUN_OS.log"; then
+            echo "::error::runtime log contains a fatal marker on $RUN_OS"
+            exit 1
+          fi
+          if [ $STATUS -ne 0 ]; then
+            echo "::error::runtime exited with $STATUS on $RUN_OS"
+            exit $STATUS
+          fi
+
+      - name: Upload runtime logs
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: runtime-logs-${{ matrix.os }}
+          path: ci-logs/
+          if-no-files-found: warn
 
       - name: Verify build output
         shell: bash

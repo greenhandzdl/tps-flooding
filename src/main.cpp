@@ -28,11 +28,13 @@ import gldxwin;
 import gldxcli;
 
 #include "game/app/GameApp.h"
+#include "game/app/SelfTest.h"
 
 int main(int argc, char** argv) {
     const gldx::cli::Flags flags(
         argc, argv,
-        {"hud", "water", "bloom", "ssao", "fxaa", "menu", "shadows", "anime", "outline"},
+        {"hud", "water", "bloom", "ssao", "fxaa", "menu", "shadows", "anime", "outline",
+         "self-test"},
         {"model", "seed", "freeze-at", "snapshot", "snap-at", "yaw", "pitch",
          "distance", "pos-x", "pos-z", "action", "shading", "object",
          "bloom-strength", "bloom-threshold", "pipeline", "msaa",
@@ -40,6 +42,10 @@ int main(int argc, char** argv) {
          "monster-cap", "spawn-interval", "spawn-radius",
          "scene", "weather", "anime-strength"},
         "IslandRoam");
+    if (flags.hasError()) {
+        std::fprintf(stderr, "IslandRoam: invalid command line\n");
+        return 2;
+    }
     if (flags.wantsHelp()) {
         flags.printUsage();
         std::printf("  actions: idle walk run crouch crouchwalk attack jump swim\n");
@@ -52,6 +58,7 @@ int main(int argc, char** argv) {
         std::printf("  --scene day|sunset|night --weather clear|rain|snow\n");
         std::printf("  --monster-cap N --spawn-interval seconds --spawn-radius meters\n");
         std::printf("  --off anime / --anime-strength 0..1\n");
+        std::printf("  --self-test  run headless asset/terrain validation and exit\n");
         return 0;
     }
 
@@ -141,6 +148,9 @@ int main(int argc, char** argv) {
     if (options.pipeline == game::RenderPipeline::Hybrid && options.msaaSamples != 1) {
         std::fprintf(stderr, "hybrid G-buffer is single-sample; use --msaa 1 or --pipeline forward\n");
         return 2;
+    }
+    if (flags.on("self-test", false)) {
+        return game::RunSelfTest(options.model.c_str());
     }
     options.ssao = flags.on("ssao", true);
     options.fxaa = flags.on("fxaa", true);

@@ -28,11 +28,14 @@ private:
     struct SfxTrack {
         std::thread thread;
         std::atomic_bool done{false};
+        std::string stopFile;
     };
 
     std::string root_;
     std::string musicTrack_;
+    std::string musicStopFile_;
     std::atomic<bool> available_{false};
+    std::atomic<bool> musicEnabled_{false};
     std::atomic<bool> musicActive_{false};
     std::atomic<bool> stopMusic_{false};
     std::atomic<int> musicPid_{-1};

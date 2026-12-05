@@ -48,7 +48,7 @@ struct GameOptions {
     bool anime = true;
     float animeStrength = 0.35f;
     bool outline = true;
-    float outlineStrength = 0.50f;
+    float outlineStrength = 0.85f;
     float bloomStrength = 0.25f;
     float bloomThreshold = 1.0f;
     float regenRate = 3.0f;

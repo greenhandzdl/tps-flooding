@@ -62,6 +62,7 @@ public:
                 const bool off = arg == "--off";
                 const char* list = ValueAfter(argc, argv, i, arg);
                 if (list) ParseFeatureList(list, off);
+                else error_ = true;
                 continue;
             }
             if (arg == "--quit-after") {
@@ -76,8 +77,15 @@ public:
                                                                ? std::string_view::npos
                                                                : eq - 2);
                 if (!contains(options_, name)) {
+                    // A bare "--feature" is shorthand for "--on feature", so
+                    // switches such as --self-test need no value.
+                    if (contains(features_, name)) {
+                        on_.emplace_back(std::string(name));
+                        continue;
+                    }
                     std::fprintf(stderr, "%s: unknown argument '%s' (--help lists the switches)\n",
                                  program_.c_str(), std::string(arg).c_str());
+                    error_ = true;
                     continue;
                 }
                 const char* text = eq == std::string_view::npos
@@ -93,11 +101,14 @@ public:
                     } else {
                         strValues_.emplace_back(std::string(name), std::string(text));
                     }
+                } else {
+                    error_ = true;
                 }
                 continue;
             }
             std::fprintf(stderr, "%s: unknown argument '%s' (--help lists the switches)\n",
                          program_.c_str(), std::string(arg).c_str());
+            error_ = true;
         }
     }
 
@@ -106,6 +117,10 @@ public:
 
     // The state a feature starts in: --on/--off win over the built-in default,
     // and --on wins over --off so a script can flip one name out of a list.
+    // True when an argument could not be parsed. Callers should exit with a
+    // non-zero status instead of silently continuing with defaults.
+    [[nodiscard]] bool hasError() const noexcept { return error_; }
+
     [[nodiscard]] bool on(std::string_view name, bool defaultOn = true) const {
         if (contains(on_, name)) return true;
         if (contains(off_, name)) return false;
@@ -222,12 +237,14 @@ private:
             if (!contains(features_, name)) {
                 std::fprintf(stderr, "%s: unknown feature '%s' (--help lists the valid ones)\n",
                              program_.c_str(), std::string(name).c_str());
+                error_ = true;
                 continue;
             }
             (off ? off_ : on_).emplace_back(name);
         }
     }
 
+    bool error_ = false;
     std::vector<std::string> features_;
     std::vector<std::string> options_;
     std::vector<std::pair<std::string, double>> values_;

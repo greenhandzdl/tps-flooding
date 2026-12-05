@@ -237,6 +237,8 @@ void PostProcessChain::CompositeToLdr() {
     composite_.Set("uExposure", exposure_);
     composite_.Set("uAnimeStrength", animeStrength_);
     composite_.Set("uOutlineStrength", outlineStrength_);
+    composite_.Set("uSceneTexel", glm::vec2(1.0f / static_cast<float>(width_),
+                                           1.0f / static_cast<float>(height_)));
     DrawFullscreen();
 
     ShaderProgram::Unuse();
