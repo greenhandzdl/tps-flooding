@@ -450,6 +450,7 @@ void GameApp::HandleMenuAction(MenuAction action) {
         }
         case MenuAction::ToggleFxaa: options_.fxaa = !options_.fxaa; break;
         case MenuAction::ToggleAnime: options_.anime = !options_.anime; break;
+        case MenuAction::ToggleOutline: options_.outline = !options_.outline; break;
         case MenuAction::ToggleVitals: input_.showVitals = !input_.showVitals; break;
         case MenuAction::ToggleDebug: input_.showDebug = !input_.showDebug; break;
         case MenuAction::MasterDown:
@@ -567,6 +568,10 @@ void GameApp::HandleCommand(int command) {
         case 65: CloseMap(); break;
         case 66: if (map_) map_->ActivateAnchor(0); break;
         case 67: if (map_) (void)map_->CaptureScreenshot("/tmp/island-map.png"); break;
+        case 68:
+            menu_.HandleKey(gldx::win::Key::Right, gldx::win::KeyAction::Press);
+            menu_.CycleBindingKey(1);
+            break;
         case 61: {
             using gldx::win::Key;
             using gldx::win::KeyAction;
@@ -597,6 +602,7 @@ void GameApp::UpdateMenuState() {
     menuState_.ssao = options_.ssao;
     menuState_.fxaa = options_.fxaa;
     menuState_.anime = options_.anime;
+    menuState_.outline = options_.outline;
     menuState_.showVitals = input_.showVitals;
     menuState_.showDebug = input_.showDebug;
     menuState_.shading = ShadingIndex(globalShading_);
@@ -883,6 +889,7 @@ void GameApp::OnFrame(gldx::win::FrameInfo& info) {
     frame.bloomThreshold = options_.bloomThreshold;
     frame.bloomIterations = 1;
     post_.SetAnimeStrength(options_.anime ? options_.animeStrength : 0.0f);
+    post_.SetOutlineStrength(options_.outline ? options_.outlineStrength : 0.0f);
     frame.fbWidth = info.fbWidth;
     frame.fbHeight = info.fbHeight;
     frame.renderWidth = std::max(1, static_cast<int>(info.fbWidth * options_.renderScale));

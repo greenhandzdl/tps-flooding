@@ -373,15 +373,26 @@ void GameMenu::Rebuild(float width, float height, const MenuVisualState& state) 
         constexpr float pad = 20.0f;
         constexpr float rowHeight = 42.0f;
         constexpr float rowGap = 8.0f;
-        constexpr int rows = 10;
-        panel_.w = std::min(620.0f * s, width - 24.0f * s);
+        constexpr float columnGap = 24.0f;
+        constexpr int leftCount = (static_cast<int>(BindAction::Count) + 1) / 2;
+        constexpr int rightCount = static_cast<int>(BindAction::Count) - leftCount;
+        constexpr int rows = rightCount + 1;
+        panel_.w = std::min(1120.0f * s, width - 24.0f * s);
         panel_.h = pad * 2.0f + rows * rowHeight + (rows - 1) * rowGap;
         panel_.x = (width - panel_.w) * 0.5f;
         panel_.y = (height - panel_.h) * 0.5f + 22.0f * s;
-        Rect row{panel_.x + pad, panel_.y + pad, panel_.w - 2.0f * pad, rowHeight};
+        const float columnWidth = (panel_.w - pad * 2.0f - columnGap) * 0.5f;
+        const auto RowAt = [&](int column, int index) {
+            return Rect{panel_.x + pad + column * (columnWidth + columnGap),
+                        panel_.y + pad + index * (rowHeight + rowGap),
+                        columnWidth, rowHeight};
+        };
         if (bindings_) {
             for (int i = 0; i < static_cast<int>(BindAction::Count); ++i) {
                 const auto action = static_cast<BindAction>(i);
+                const int column = i < leftCount ? 0 : 1;
+                const int index = i < leftCount ? i : i - leftCount;
+                const Rect row = RowAt(column, index);
                 Entry entry;
                 entry.rect = row;
                 entry.kind = EntryKind::Toggle;
@@ -392,10 +403,9 @@ void GameMenu::Rebuild(float width, float height, const MenuVisualState& state) 
                 entry.valueX = row.x + row.w - 20.0f * s;
                 entry.showMeta = true;
                 entries_.push_back(std::move(entry));
-                row.y += rowHeight + rowGap;
             }
         }
-        AddCommand(row, "返回", MenuAction::Back);
+        AddCommand(RowAt(1, rightCount), "返回", MenuAction::Back);
         return;
     }
     if (screen_ == Screen::Settings) {
@@ -404,7 +414,7 @@ void GameMenu::Rebuild(float width, float height, const MenuVisualState& state) 
         // Two columns keep every label readable without shrinking 26px text
         // into a 28px row. Nine rows also leave room for the title at 720p.
         constexpr int visibleRows = 6;
-        constexpr int contentRows = 10;
+        constexpr int contentRows = 11;
         const float pad = 24.0f * s;
         const float rowHeight = 44.0f * s;
         const float rowGap = 8.0f * s;
@@ -433,6 +443,7 @@ void GameMenu::Rebuild(float width, float height, const MenuVisualState& state) 
         AddCommand(Left(), std::string("着色风格：") + ShadingLabel(state.shading),
                    MenuAction::CycleShading, EntryTone::Primary);
         AddToggle(Left(), "梦幻色彩", state.anime, MenuAction::ToggleAnime);
+        AddToggle(Left(), "轮廓线", state.outline, MenuAction::ToggleOutline);
         AddSlider(Left(), "场景分辨率", state.renderScale, 0.5f, 1.0f,
                   MenuAction::SetRenderScale);
         AddCommand(Left(), std::string("场景：") + SceneLabel(state.scene),

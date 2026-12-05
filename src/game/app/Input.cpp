@@ -44,12 +44,21 @@ Input::Input(gldx::win::Window& window, bool scripted) : scripted_(scripted) {
             return;
         }
         if (scripted_ || action != gldx::win::KeyAction::Press) return;
-        // Shader switching is global by default and remains available while a
-        // menu is open. Per-object editing is the secondary 4/5/6 binding.
+        // Global shading shortcuts are bindable too. Per-object 4/5/6 stays
+        // available as a secondary editing path.
+        if (key == bindings_[BindAction::ShadingPbr]) {
+            if (onShadingAll) onShadingAll(ShadingMode::Pbr);
+            return;
+        }
+        if (key == bindings_[BindAction::ShadingGooch]) {
+            if (onShadingAll) onShadingAll(ShadingMode::Gooch);
+            return;
+        }
+        if (key == bindings_[BindAction::ShadingBlinn]) {
+            if (onShadingAll) onShadingAll(ShadingMode::BlinnPhong);
+            return;
+        }
         switch (key) {
-            case gldx::win::Key::Num1: if (onShadingAll) onShadingAll(ShadingMode::Pbr); return;
-            case gldx::win::Key::Num2: if (onShadingAll) onShadingAll(ShadingMode::Gooch); return;
-            case gldx::win::Key::Num3: if (onShadingAll) onShadingAll(ShadingMode::BlinnPhong); return;
             case gldx::win::Key::Num4: if (onShadingMode) onShadingMode(ShadingMode::Pbr); return;
             case gldx::win::Key::Num5: if (onShadingMode) onShadingMode(ShadingMode::Gooch); return;
             case gldx::win::Key::Num6: if (onShadingMode) onShadingMode(ShadingMode::BlinnPhong); return;
@@ -58,13 +67,22 @@ Input::Input(gldx::win::Window& window, bool scripted) : scripted_(scripted) {
         if (onUiKey && onUiKey(key, action)) return;
         if (key == bindings_[BindAction::Attack]) attackPressed_ = true;
         if (key == bindings_[BindAction::Jump]) jumpPressed_ = true;
+        if (key == bindings_[BindAction::SelectObject]) {
+            if (onNextObject) onNextObject();
+            return;
+        }
+        if (key == bindings_[BindAction::Capture]) {
+            SetCaptured(!captured_);
+            return;
+        }
+        if (key == bindings_[BindAction::Hud]) { showHud = !showHud; return; }
+        if (key == bindings_[BindAction::Vitals]) { showVitals = !showVitals; return; }
+        if (key == bindings_[BindAction::Debug]) { showDebug = !showDebug; return; }
+        if (key == bindings_[BindAction::Map]) {
+            if (onMap) onMap();
+            return;
+        }
         switch (key) {
-            case gldx::win::Key::Tab: if (onNextObject) onNextObject(); break;
-            case gldx::win::Key::F: SetCaptured(!captured_); break;
-            case gldx::win::Key::H: showHud = !showHud; break;
-            case gldx::win::Key::V: showVitals = !showVitals; break;
-            case gldx::win::Key::B: showDebug = !showDebug; break;
-            case gldx::win::Key::M: if (onMap) onMap(); break;
             case gldx::win::Key::X: win.Close(); break;
             default: break;
         }

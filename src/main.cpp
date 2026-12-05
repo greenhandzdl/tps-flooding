@@ -32,7 +32,7 @@ import gldxcli;
 int main(int argc, char** argv) {
     const gldx::cli::Flags flags(
         argc, argv,
-        {"hud", "water", "bloom", "ssao", "fxaa", "menu", "shadows", "anime"},
+        {"hud", "water", "bloom", "ssao", "fxaa", "menu", "shadows", "anime", "outline"},
         {"model", "seed", "freeze-at", "snapshot", "snap-at", "yaw", "pitch",
          "distance", "pos-x", "pos-z", "action", "shading", "object",
          "bloom-strength", "bloom-threshold", "pipeline", "msaa",
@@ -94,6 +94,7 @@ int main(int argc, char** argv) {
     options.renderScale = flags.real("render-scale", options.renderScale, 0.5f, 1.0f);
     options.shadows = flags.on("shadows", true);
     options.anime = flags.on("anime", true);
+    options.outline = flags.on("outline", true);
     options.animeStrength = flags.real("anime-strength", options.animeStrength, 0.0f, 1.0f);
     if (const std::string scene = flags.string("scene", "day"); scene == "day") {
         options.scene = game::SceneTime::Day;

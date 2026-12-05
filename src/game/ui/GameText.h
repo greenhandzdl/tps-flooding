@@ -73,6 +73,7 @@ inline constexpr std::string_view kGameTextManifest = R"MANIFEST(
 生成间隔
 怪物上限
 梦幻色彩
+轮廓线
 血量显示
 调试信息
 着色风格
@@ -84,6 +85,12 @@ inline constexpr std::string_view kGameTextManifest = R"MANIFEST(
 雨
 雪
 键位绑定
+总HUD
+捕获鼠标
+选择物体
+全场PBR
+全场Gooch
+全场Blinn
 前进
 后退
 左移

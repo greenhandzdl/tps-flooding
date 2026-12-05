@@ -80,6 +80,11 @@ uniform sampler2D uBloom;   // blurred bright pass, linear HDR
 uniform float     uBloomStrength;
 uniform float     uExposure;
 uniform float     uAnimeStrength;
+uniform float     uOutlineStrength;
+
+float Luma(vec3 color) {
+    return dot(color, vec3(0.2126, 0.7152, 0.0722));
+}
 
 vec3 DreamGrade(vec3 color, float strength) {
     float luma = dot(color, vec3(0.2126, 0.7152, 0.0722));
@@ -97,6 +102,11 @@ vec3 ACESFilm(vec3 x) {
 
 void main() {
     vec3 color = texture(uScene, vUV).rgb;
+    float centerLuma = Luma(color);
+    // Derivative-based ink edges avoid four extra texture reads per pixel.
+    float edge = fwidth(centerLuma);
+    float ink = smoothstep(0.015, 0.060, edge) * uOutlineStrength;
+    color *= mix(vec3(1.0), vec3(0.62, 0.70, 0.86), ink);
     color += texture(uBloom, vUV).rgb * uBloomStrength;
     color *= uExposure;
     color = DreamGrade(color, uAnimeStrength);

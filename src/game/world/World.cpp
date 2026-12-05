@@ -190,7 +190,8 @@ void World::SetFocus(glm::vec2 focus) {
     if (!std::isfinite(focus.x) || !std::isfinite(focus.y)) return;
     focus_ = focus;
     const glm::ivec2 nextChunk(ChunkIndex(focus.x), ChunkIndex(focus.y));
-    if (streamingReady_ && nextChunk == focusChunk_) return;
+    if (streamingReady_ && glm::distance(focus, lastRebuildFocus_)
+        < Terrain::kChunkSize * 0.65f) return;
     focusChunk_ = nextChunk;
     streamingReady_ = true;
     RebuildStreaming();
@@ -198,6 +199,7 @@ void World::SetFocus(glm::vec2 focus) {
 
 void World::RebuildStreaming() {
     gldx::RenderContext::AssertRenderThread("World::RebuildStreaming");
+    lastRebuildFocus_ = focus_;
     gldx::MeshData mesh = terrain_.MakeMesh(focus_);
     if (terrainMesh_.valid()) terrainMesh_.Update(std::move(mesh));
     else terrainMesh_.Upload(std::move(mesh));

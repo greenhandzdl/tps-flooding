@@ -65,6 +65,7 @@ public:
     void SetBloomThreshold(float t) noexcept { bloomThreshold_ = t; }
     void SetBloomIterations(int n) noexcept { bloomIterations_ = n < 1 ? 1 : (n > 6 ? 6 : n); }
     void SetAnimeStrength(float strength) noexcept { animeStrength_ = strength; }
+    void SetOutlineStrength(float strength) noexcept { outlineStrength_ = strength; }
 
     [[nodiscard]] bool   msaaEnabled() const noexcept { return msaaSamples_ > 1; }
     [[nodiscard]] int    samples() const noexcept { return msaaSamples_; }
@@ -100,6 +101,7 @@ private:
 
     float exposure_ = 1.0f;
     float animeStrength_ = 0.0f;
+    float outlineStrength_ = 0.0f;
     float bloomStrength_ = 0.4f;
     float bloomThreshold_ = 1.0f;
     float bloomSoftKnee_ = 0.5f;

@@ -87,6 +87,7 @@ private:
     std::size_t rockCount_ = 0;
     std::uint32_t seed_ = 0;
     glm::vec2 focus_{0.0f};
+    glm::vec2 lastRebuildFocus_{0.0f};
     glm::ivec2 focusChunk_{0};
     bool streamingReady_ = false;
 

@@ -236,6 +236,7 @@ void PostProcessChain::CompositeToLdr() {
     composite_.Set("uBloomStrength", bloomStrength_);
     composite_.Set("uExposure", exposure_);
     composite_.Set("uAnimeStrength", animeStrength_);
+    composite_.Set("uOutlineStrength", outlineStrength_);
     DrawFullscreen();
 
     ShaderProgram::Unuse();

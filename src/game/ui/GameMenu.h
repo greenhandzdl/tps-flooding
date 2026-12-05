@@ -22,6 +22,7 @@ enum class MenuAction {
     ToggleSSAO,
     ToggleFxaa,
     ToggleAnime,
+    ToggleOutline,
     CycleShading,
     CycleRenderScale,
     CycleScene,
@@ -59,6 +60,7 @@ struct MenuVisualState {
     bool ssao = true;
     bool fxaa = true;
     bool anime = true;
+    bool outline = true;
     bool showVitals = true;
     bool showDebug = true;
     int shading = 0;
