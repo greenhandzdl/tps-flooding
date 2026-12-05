@@ -245,18 +245,24 @@ jobs:
             # Start Xvfb directly instead of through xvfb-run: the helper's
             # xauth cookie is rejected by some runner images, so XOpenDisplay
             # (and therefore glfwInit) fails before anything is rendered.
-            Xvfb :99 -screen 0 1280x720x24 -nolisten tcp > ci-logs/xvfb.log 2>&1 &
+            echo "Xvfb binary: $(command -v Xvfb || echo missing)"
+            Xvfb :99 -screen 0 1280x720x24 -nolisten tcp &
             XVFB_PID=$!
             sleep 3
-            {
-              echo "xvfb pid=$XVFB_PID"
-              ps -p $XVFB_PID -o pid,cmd 2>&1 || echo "Xvfb process is not running"
-              xdpyinfo -display :99 2>&1 | head -8 || echo "xdpyinfo could not reach :99"
-            } >> ci-logs/xvfb.log 2>&1
-            DISPLAY=:99 LIBGL_ALWAYS_SOFTWARE=1 GALLIUM_DRIVER=llvmpipe \
-              "$EXE" --off hud --freeze-at 2 --snapshot "ci-logs/frame-$RUN_OS.png" \
-              --snap-at 3 --quit-after 4 > "$LOG" 2>&1
-            STATUS=$?
+            echo "Xvfb pid=$XVFB_PID alive=$(kill -0 $XVFB_PID 2>/dev/null && echo yes || echo no)"
+            if xdpyinfo -display :99 >/dev/null 2>&1; then
+              echo "display :99 is reachable"
+              DISPLAY=:99 LIBGL_ALWAYS_SOFTWARE=1 GALLIUM_DRIVER=llvmpipe \
+                "$EXE" --off hud --freeze-at 2 --snapshot "ci-logs/frame-$RUN_OS.png" \
+                --snap-at 3 --quit-after 4 > "$LOG" 2>&1
+              STATUS=$?
+            else
+              echo "display :99 unreachable; retrying through xvfb-run"
+              xvfb-run -a -s "-screen 0 1280x720x24" env LIBGL_ALWAYS_SOFTWARE=1 \
+                "$EXE" --off hud --freeze-at 2 --snapshot "ci-logs/frame-$RUN_OS.png" \
+                --snap-at 3 --quit-after 4 > "$LOG" 2>&1
+              STATUS=$?
+            fi
             kill $XVFB_PID 2>/dev/null || true
           else
             "$EXE" --off hud --freeze-at 2 --snapshot "ci-logs/frame-$RUN_OS.png" \
