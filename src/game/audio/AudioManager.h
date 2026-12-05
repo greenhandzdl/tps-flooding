@@ -38,6 +38,7 @@ private:
     std::atomic<bool> musicEnabled_{false};
     std::atomic<bool> musicActive_{false};
     std::atomic<bool> musicFailed_{false};
+    std::string musicFailedTrack_;
     std::atomic<bool> stopMusic_{false};
     std::atomic<int> musicPid_{-1};
     std::thread musicThread_;

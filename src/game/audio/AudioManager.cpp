@@ -60,8 +60,7 @@ const char* PlayerName(const std::string& path) {
     (void)path;
     return "afplay";
 #else
-    (void)path;
-    return "aplay";
+    return IsMp3(path) ? "mpg123" : "aplay";
 #endif
 }
 
@@ -553,7 +552,11 @@ void AudioManager::StartMusic(std::string_view track) {
     }
 
     musicTrack_ = std::string(track);
-    musicFailed_.store(false);
+    {
+        std::lock_guard lock(mutex_);
+        if (musicFailedTrack_ != musicTrack_) musicFailed_.store(false);
+    }
+    if (musicFailed_.load()) return;
     stopMusic_.store(false);
     musicActive_.store(true);
     musicStopFile_ = MakeStopMarkerPath();
@@ -588,6 +591,8 @@ void AudioManager::StartMusic(std::string_view track) {
                     // and an immediate player failure would otherwise spin.
                     musicFailed_.store(true);
                     musicEnabled_.store(false);
+                    std::lock_guard lock(mutex_);
+                    musicFailedTrack_ = musicTrack_;
                     break;
                 }
                 // Back off before retrying so a broken player cannot spin.
