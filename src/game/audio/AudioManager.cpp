@@ -410,6 +410,12 @@ PlayerResult RunPlayer(const std::string& path, float volume,
         if (std::FILE* sink = std::freopen("/dev/null", "w", stderr)) {
             (void)sink;
         }
+        // The child must not keep the parent's stdout pipe open either: a
+        // player that retries forever would otherwise stall a CI step that
+        // waits for EOF on that pipe.
+        if (std::FILE* sink = std::freopen("/dev/null", "w", stdout)) {
+            (void)sink;
+        }
 #ifdef __APPLE__
         char level[16];
         std::snprintf(level, sizeof(level), "%.3f", volume);
