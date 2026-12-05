@@ -584,7 +584,6 @@ void AudioManager::StartMusic(std::string_view track) {
 #else
                 LogPlaybackFailure("music", path);
 #endif
-                ++failures;
                 // One failed attempt is terminal for this track. The frame loop
                 // calls StartMusic every frame, and a runner or machine without
                 // a sound device would otherwise spawn a player per frame.
