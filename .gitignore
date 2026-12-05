@@ -1,3 +1,8 @@
+# Private course reports (kept locally, never committed)
+doc/IslandRoam-课程设计说明书.md
+doc/IslandRoam-结课报告.md
+doc/assets/island-roam/
+
 # Build output (output/ is kept for legacy local builds)
 /artifacts/
 /output/
