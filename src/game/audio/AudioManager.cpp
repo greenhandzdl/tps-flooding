@@ -566,7 +566,6 @@ void AudioManager::StartMusic(std::string_view track) {
                       musicStopFile_);
 
     musicThread_ = std::thread([this, path, stopFile = musicStopFile_] {
-        int failures = 0;
         while (!stopMusic_.load()) {
             const PlayerResult result =
                 RunPlayer(path, master_.load() * music_.load(), stopMusic_, musicPid_,
@@ -586,18 +585,14 @@ void AudioManager::StartMusic(std::string_view track) {
                 LogPlaybackFailure("music", path);
 #endif
                 ++failures;
-                if (failures >= 2) {
-                    // Stop retrying: the frame loop calls StartMusic every frame
-                    // and an immediate player failure would otherwise spin.
-                    musicFailed_.store(true);
-                    musicEnabled_.store(false);
-                    std::lock_guard lock(mutex_);
-                    musicFailedTrack_ = musicTrack_;
-                    break;
-                }
-                // Back off before retrying so a broken player cannot spin.
-                for (int i = 0; i < 20 && !stopMusic_.load(); ++i)
-                    std::this_thread::sleep_for(std::chrono::milliseconds(100));
+                // One failed attempt is terminal for this track. The frame loop
+                // calls StartMusic every frame, and a runner or machine without
+                // a sound device would otherwise spawn a player per frame.
+                musicFailed_.store(true);
+                musicEnabled_.store(false);
+                std::lock_guard lock(mutex_);
+                musicFailedTrack_ = musicTrack_;
+                break;
             }
         }
         musicActive_.store(false);
