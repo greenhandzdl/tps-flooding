@@ -147,7 +147,7 @@ bool World::Build(std::uint32_t seed, const gldx::Texture2D& placeholder) {
     terrain_.Generate(seed);
     terrainAlbedo_.Upload(terrain_.MakeAlbedoDesc());
     terrainMaterial_.baseColor = glm::vec4(1.0f);
-    terrainMaterial_.roughness = 0.92f;
+    terrainMaterial_.roughness = 0.98f;
     terrainMaterial_.metallic = 0.0f;
     terrainMaterial_.albedo = &terrainAlbedo_;
     terrainMaterial_.placeholder = &placeholder;
@@ -155,7 +155,7 @@ bool World::Build(std::uint32_t seed, const gldx::Texture2D& placeholder) {
     terrainNode_ = &scene_.CreateRoot();
     terrainNode_->SetRenderable(&terrainMesh_, &terrainMaterial_);
     terrainNode_->SetLocalBounds(glm::vec3(0.0f, 20.0f, 0.0f), 310.0f);
-    terrainNode_->castsShadow = false;
+    terrainNode_->castsShadow = true;
 
     auto compile = [&](int index, const std::string& fragment, const char* label) {
         auto program = gldx::ShaderProgram::CreateFromSource(gldx::shaders::kInstancedVertex, fragment);
@@ -207,6 +207,7 @@ void World::RebuildStreaming() {
         terrainNode_->SetLocalBounds(glm::vec3(focus_.x, 20.0f, focus_.y), 310.0f);
     }
     BuildVegetation(focus_);
+    BuildDistantLamps(focus_);
     scene_.Update();
     std::fprintf(stderr,
                  "[game] stream chunk=(%d,%d) focus=(%.1f,%.1f) vertices=%zu height=%.2f..%.2f trees=%zu rocks=%zu\n",
@@ -352,6 +353,57 @@ void World::Reset() {
     scene_.Update();
 }
 
+void World::BuildDistantLamps(glm::vec2 focus) {
+    lampPoleInstances_ = gldx::InstancedMesh{};
+    lampShadeInstances_ = gldx::InstancedMesh{};
+    lampBulbInstances_ = gldx::InstancedMesh{};
+    distantLampPositions_.clear();
+    std::vector<gldx::Instance> poles, shades, bulbs;
+    const auto hash = [](int x, int z) {
+        std::uint32_t h = static_cast<std::uint32_t>(x) * 0x9e3779b1u
+                        ^ static_cast<std::uint32_t>(z) * 0x85ebca6bu;
+        h ^= h >> 16;
+        h *= 0x7feb352du;
+        h ^= h >> 15;
+        return (h & 0xffffu) / 65535.0f;
+    };
+    constexpr float spacing = 26.0f;
+    const int centerX = static_cast<int>(std::lround(focus.x / spacing));
+    const int centerZ = static_cast<int>(std::lround(focus.y / spacing));
+    for (int cz = centerZ - 8; cz <= centerZ + 8; ++cz) {
+        for (int cx = centerX - 8; cx <= centerX + 8; ++cx) {
+            const float x = (cx + (hash(cx, cz) - 0.5f) * 0.32f) * spacing;
+            const float z = (cz + (hash(cz, cx) - 0.5f) * 0.32f) * spacing;
+            const float distance = glm::distance(glm::vec2(x, z), focus);
+            if (distance > 204.0f) continue;
+            const float ground = terrain_.HeightAt(x, z);
+            if (ground < Terrain::kWaterLevel + 0.55f || terrain_.NormalAt(x, z).y < 0.75f)
+                continue;
+            const glm::vec3 bulbPosition(x, ground + 2.18f, z);
+            distantLampPositions_.push_back(bulbPosition);
+            const glm::vec3 polePosition(x, ground + 1.10f, z);
+            if (distance <= 160.0f) {
+                poles.push_back({glm::translate(glm::mat4(1.0f), polePosition),
+                                 glm::vec4(0.08f, 0.10f, 0.14f, 1.0f)});
+            }
+            if (distance <= 112.0f) {
+                shades.push_back({glm::translate(glm::mat4(1.0f),
+                    glm::vec3(x, ground + 2.20f, z)),
+                    glm::vec4(0.10f, 0.12f, 0.16f, 1.0f)});
+            }
+            const float scale = distance > 144.0f ? 0.65f : 1.0f;
+            bulbs.push_back({glm::translate(glm::mat4(1.0f), bulbPosition)
+                * glm::scale(glm::mat4(1.0f), glm::vec3(0.16f * scale)),
+                glm::vec4(1.0f, 0.65f, 0.32f, 1.0f)});
+        }
+    }
+    if (!poles.empty()) lampPoleInstances_.Create(MakeCylinder(0.065f, 0.045f, 2.20f, 12), std::move(poles));
+    if (!shades.empty()) lampShadeInstances_.Create(MakeCylinder(0.36f, 0.20f, 0.18f, 16), std::move(shades));
+    if (!bulbs.empty()) lampBulbInstances_.Create(gldx::GeometryFactory::Sphere(1.0f, 12, 8), std::move(bulbs));
+    if (std::getenv("GLDX_GAME_TRACE"))
+        std::fprintf(stderr, "[game] distant lamps=%zu\n", distantLampPositions_.size());
+}
+
 void World::BuildLamps() {
     const glm::vec2 positions[] = {
         {-5.0f, 2.0f}, {5.0f, 0.0f}, {-9.0f, -5.0f},
@@ -360,6 +412,7 @@ void World::BuildLamps() {
     lampPoleMesh_.Upload(MakeCylinder(0.065f, 0.045f, 2.20f, 12));
     lampArmMesh_.Upload(MakeCylinder(0.045f, 0.045f, 0.65f, 10));
     lampShadeMesh_.Upload(MakeCylinder(0.36f, 0.20f, 0.18f, 16));
+    lampInteriorMesh_.Upload(MakeCylinder(0.30f, 0.16f, 0.045f, 16));
     lampBulbMesh_.Upload(gldx::GeometryFactory::Sphere(1.0f, 16, 10));
     lampPoleMaterial_.baseColor = glm::vec4(0.045f, 0.060f, 0.080f, 1.0f);
     lampPoleMaterial_.metallic = 0.65f;
@@ -367,7 +420,12 @@ void World::BuildLamps() {
     lampPoleMaterial_.placeholder = terrainMaterial_.placeholder;
     lampBulbMaterial_.baseColor = glm::vec4(0.06f, 0.08f, 0.12f, 1.0f);
     lampBulbMaterial_.roughness = 0.25f;
+    lampBulbMaterial_.emission = glm::vec3(8.0f, 4.0f, 1.5f);
     lampBulbMaterial_.placeholder = terrainMaterial_.placeholder;
+    lampInteriorMaterial_.baseColor = glm::vec4(1.0f, 0.65f, 0.32f, 1.0f);
+    lampInteriorMaterial_.roughness = 0.28f;
+    lampInteriorMaterial_.emission = glm::vec3(5.0f, 2.5f, 1.0f);
+    lampInteriorMaterial_.placeholder = terrainMaterial_.placeholder;
     for (const auto& xz : positions) {
         const float ground = terrain_.HeightAt(xz.x, xz.y);
         const float direction = (lamps_.size() % 2 == 0) ? 1.0f : -1.0f;
@@ -386,6 +444,12 @@ void World::BuildLamps() {
         lamp.shade->SetRenderable(&lampShadeMesh_, &lampPoleMaterial_);
         lamp.shade->local().translation = glm::vec3(xz.x + direction * 0.55f, ground + 2.20f, xz.y);
         lamp.shade->castsShadow = true;
+        lamp.interior = &scene_.CreateRoot();
+        lamp.interior->SetRenderable(&lampInteriorMesh_, &lampInteriorMaterial_);
+        lamp.interior->local().translation = glm::vec3(xz.x + direction * 0.55f, ground + 2.10f, xz.y);
+        lamp.interior->local().scale = glm::vec3(0.80f, 0.50f, 0.80f);
+        lamp.interior->castsShadow = false;
+        lamp.interior->visible = false;
         lamp.bulb = &scene_.CreateRoot();
         lamp.bulb->SetRenderable(&lampBulbMesh_, &lampBulbMaterial_);
         lamp.bulb->local().translation = lamp.position;
@@ -399,16 +463,34 @@ void World::BuildLamps() {
 std::vector<gldx::PointLight> World::UpdateLamps(LampMode mode) {
     std::vector<gldx::PointLight> lights;
     const bool visible = mode != LampMode::Off;
+    distantLampsVisible_ = visible;
     lampBulbMaterial_.baseColor = mode == LampMode::Night
         ? glm::vec4(5.0f, 2.6f, 1.1f, 1.0f)
         : (mode == LampMode::Dusk ? glm::vec4(2.0f, 1.0f, 0.4f, 1.0f)
                                  : glm::vec4(0.06f, 0.08f, 0.12f, 1.0f));
     for (const auto& lamp : lamps_) {
         lamp.bulb->visible = visible;
+        lamp.interior->visible = visible;
         if (!visible) continue;
-        lights.push_back({lamp.position, 18.0f,
-                          glm::vec3(1.0f, 0.42f, 0.24f),
-                          mode == LampMode::Night ? 6.0f : 2.0f});
+        lights.push_back({lamp.position, 24.0f,
+                          glm::vec3(1.0f, 0.55f, 0.22f),
+                          mode == LampMode::Night ? 24.0f : 4.0f});
+    }
+    if (visible) {
+        std::vector<std::pair<float, glm::vec3>> candidates;
+        for (const auto& position : distantLampPositions_) {
+            const float distance = glm::distance(glm::vec2(position.x, position.z), focus_);
+            if (distance <= 96.0f) candidates.emplace_back(distance, position);
+        }
+        std::sort(candidates.begin(), candidates.end(), [](const auto& a, const auto& b) {
+            return a.first < b.first;
+        });
+        const std::size_t count = std::min<std::size_t>(24, candidates.size());
+        for (std::size_t i = 0; i < count; ++i) {
+            lights.push_back({candidates[i].second, 22.0f,
+                              glm::vec3(1.0f, 0.55f, 0.22f),
+                              mode == LampMode::Night ? 8.0f : 2.0f});
+        }
     }
     return lights;
 }
@@ -608,14 +690,21 @@ void World::DrawInstancesGBuffer(const gldx::ShaderProgram& program,
     glEnable(GL_CULL_FACE);
     program.Use();
     program.Set("uViewProj", frame.viewProj);
-    auto draw = [&](const gldx::InstancedMesh& mesh, ShadingObject object) {
+    auto draw = [&](const gldx::InstancedMesh& mesh, ShadingObject object,
+                    const glm::vec3& emission = glm::vec3(0.0f)) {
         if (!mesh.valid()) return;
         const int mode = shading_ ? ShadingIndex(ModeFor(*shading_, object)) : 0;
         program.Set("uKind", 4 + mode); // Instanced PBR/Gooch/Blinn = 4/5/6
+        program.Set("uEmission", emission);
         mesh.Draw();
     };
     draw(trees_, ShadingObject::Trees);
     draw(rocks_, ShadingObject::Rocks);
+    if (distantLampsVisible_) {
+        draw(lampPoleInstances_, ShadingObject::Rocks);
+        draw(lampShadeInstances_, ShadingObject::Rocks);
+        draw(lampBulbInstances_, ShadingObject::Rocks, glm::vec3(4.0f, 2.0f, 0.75f));
+    }
 }
 
 void World::DrawInstancesDepth(const gldx::ShaderProgram& program) const {
@@ -627,6 +716,10 @@ void World::DrawInstancesDepth(const gldx::ShaderProgram& program) const {
     program.Use();
     if (trees_.valid()) trees_.Draw();
     if (rocks_.valid()) rocks_.Draw();
+    if (distantLampsVisible_) {
+        if (lampPoleInstances_.valid()) lampPoleInstances_.Draw();
+        if (lampShadeInstances_.valid()) lampShadeInstances_.Draw();
+    }
 }
 
 void World::DrawInstances(gldx::RenderFrame& frame) const {
@@ -637,17 +730,24 @@ void World::DrawInstances(gldx::RenderFrame& frame) const {
     glEnable(GL_CULL_FACE);
     if (frame.lights) frame.lights->Bind();
 
-    auto draw = [&](const gldx::InstancedMesh& mesh, ShadingObject object) {
+    auto draw = [&](const gldx::InstancedMesh& mesh, ShadingObject object,
+                    const glm::vec3& emission = glm::vec3(0.0f)) {
         if (!mesh.valid()) return;
         const int index = shading_ ? ShadingIndex(ModeFor(*shading_, object)) : 0;
         auto& slot = instancePrograms_[static_cast<std::size_t>(index)];
         if (!slot) return;
         slot->Use();
         slot->Set("uViewProj", frame.viewProj);
+        slot->Set("uEmission", emission);
         mesh.Draw();
     };
     draw(trees_, ShadingObject::Trees);
     draw(rocks_, ShadingObject::Rocks);
+    if (distantLampsVisible_) {
+        draw(lampPoleInstances_, ShadingObject::Rocks);
+        draw(lampShadeInstances_, ShadingObject::Rocks);
+        draw(lampBulbInstances_, ShadingObject::Rocks, glm::vec3(4.0f, 2.0f, 0.75f));
+    }
 }
 
 } // namespace game

@@ -43,7 +43,7 @@ public:
     void Update(const Camera& camera, const glm::vec3& sunDirection);
 
     // Depth-pass control for one cascade layer.
-    void BeginCascade(int cascade);
+    void BeginCascade(int cascade, bool clearDepth = true);
     void EndCascade();
 
     // Upload the ShadowBlock UBO (call after all cascades are rendered).

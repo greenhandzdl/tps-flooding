@@ -93,7 +93,10 @@ public:
     [[nodiscard]] Screen screen() const noexcept { return screen_; }
     void SetActionCallback(std::function<void(MenuAction)> callback);
     void SetValueActionCallback(std::function<void(MenuAction, float)> callback);
-    void EndSliderDrag() noexcept { sliderDrag_ = -1; }
+    void EndSliderDrag() noexcept {
+        sliderDrag_ = -1;
+        scrollbarDrag_ = false;
+    }
     [[nodiscard]] bool editingText() const noexcept { return editingIndex_ >= 0; }
     bool HandleChar(unsigned int codepoint);
     void SetBindings(KeyBindings& bindings) noexcept { bindings_ = &bindings; }
@@ -119,7 +122,7 @@ private:
         float h = 0.0f;
     };
 
-    enum class EntryKind { Command, Toggle, Stepper, Slider, TextInput };
+    enum class EntryKind { Command, Toggle, Stepper, Slider, TextInput, Section };
     enum class EntryTone { Normal, Primary, Danger };
 
     struct Entry {
@@ -140,12 +143,15 @@ private:
         bool integerInput = false;
         bool editing = false;
         bool visible = true;
+        bool selectable = true;
+        bool pinned = false;
         BindAction binding = BindAction::Count;
     };
 
     void Rebuild(float width, float height, const MenuVisualState& state);
     void AddCommand(const Rect& rect, std::string text, MenuAction action,
                     EntryTone tone = EntryTone::Normal);
+    void AddSectionHeader(const Rect& rect, std::string text);
     void AddToggle(const Rect& rect, std::string caption, bool enabled,
                    MenuAction action);
     void AddStepperRow(const Rect& row, float buttonWidth, float gap,
@@ -161,6 +167,8 @@ private:
     void CommitTextEdit();
     void EnsureSelectionVisible();
     void DrawSettingsScrollbar(gldx::SpriteBatch& batch) const;
+    void UpdateScrollbarFromCursor(gldx::win::Vec2d logicalPos,
+                                   gldx::win::Vec2d logicalSize, int fbw, int fbh);
     void MoveSelection(int dx, int dy);
     void Emit(MenuAction action, float value = 0.0f);
 
@@ -186,6 +194,7 @@ private:
     float settingsScroll_ = 0.0f;
     float settingsMaxScroll_ = 0.0f;
     float settingsViewportHeight_ = 0.0f;
+    bool scrollbarDrag_ = false;
     std::vector<Entry> entries_;
     std::size_t selected_ = 0;
     int hovered_ = -1;

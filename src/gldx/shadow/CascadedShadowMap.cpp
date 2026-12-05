@@ -140,7 +140,7 @@ void CascadedShadowMap::Update(const Camera& camera, const glm::vec3& sunDirecti
     (void)eye;
 }
 
-void CascadedShadowMap::BeginCascade(int cascade) {
+void CascadedShadowMap::BeginCascade(int cascade, bool clearDepth) {
     RenderContext::AssertRenderThread("CascadedShadowMap::BeginCascade");
     fbo_.Bind();
     // Re-point the depth attachment at this cascade layer.
@@ -157,10 +157,14 @@ void CascadedShadowMap::BeginCascade(int cascade) {
     // Depth writes must be enabled before clearing as well as before drawing:
     // the previous HUD leaves them disabled, otherwise glClear is a no-op and
     // the shadow map retains its initial zero depth.
-    glDepthMask(GL_TRUE);
-    glClearDepth(1.0f);
-    glClear(GL_DEPTH_BUFFER_BIT);
-    if (std::getenv("GLDX_SHADOW_TRACE")) {
+    if (clearDepth) {
+        glDepthMask(GL_TRUE);
+        glClearDepth(1.0f);
+        glClear(GL_DEPTH_BUFFER_BIT);
+    } else {
+        glDepthMask(GL_TRUE);
+    }
+    if (clearDepth && std::getenv("GLDX_SHADOW_TRACE")) {
         static bool checked = false;
         if (!checked && cascade == 0) {
             checked = true;

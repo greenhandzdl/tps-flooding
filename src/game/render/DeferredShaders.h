@@ -24,6 +24,7 @@ uniform float uRoughness;
 uniform float uNormalScale;
 uniform float uAlphaCutoff;
 uniform int uKind;
+uniform vec3 uEmission;
 void main() {
     vec3 albedo = uBaseColor.rgb;
     float alpha = uBaseColor.a;
@@ -52,7 +53,8 @@ void main() {
     }
     outAlbedoRough = vec4(albedo, clamp(roughness, 0.035, 1.0));
     outNormalMetal = vec4(N, metallic);
-    outMaterialKind = vec4(ao, float(uKind), 0.0, 0.0);
+    outMaterialKind = vec4(ao, float(uKind),
+        max(max(uEmission.r, uEmission.g), uEmission.b), 0.0);
 }
 )GLSL";
 
@@ -64,10 +66,12 @@ layout(location=0) out vec4 outAlbedoRough;
 layout(location=1) out vec4 outNormalMetal;
 layout(location=2) out vec4 outMaterialKind;
 uniform int uKind;
+uniform vec3 uEmission;
 void main() {
     outAlbedoRough = vec4(vColor.rgb, 0.72);
     outNormalMetal = vec4(normalize(vNormal), 0.0);
-    outMaterialKind = vec4(1.0, float(uKind), 0.0, 0.0);
+    outMaterialKind = vec4(1.0, float(uKind),
+        max(max(uEmission.r, uEmission.g), uEmission.b), 0.0);
 }
 )GLSL";
 
@@ -284,6 +288,7 @@ void main() {
                    * points[i].colorIntensity.rgb * points[i].colorIntensity.w * atten;
         }
     }
+    color += albedo * material.z;
     FragColor = vec4(Fog(color, worldPos), 1.0);
 }
 )GLSL";

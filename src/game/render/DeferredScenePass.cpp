@@ -115,6 +115,7 @@ void DeferredScenePass::DrawGBuffer(gldx::RenderFrame& frame) {
         sceneGBuffer_->Set("uNormalMatrix",
                            glm::transpose(glm::inverse(glm::mat3(node->world()))));
         node->material()->Apply(*sceneGBuffer_);
+        sceneGBuffer_->Set("uEmission", node->material()->emission);
         node->mesh()->Draw();
     }
     world_.DrawInstancesGBuffer(*instanceGBuffer_, frame);

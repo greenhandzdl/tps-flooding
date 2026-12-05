@@ -59,34 +59,57 @@ void PlayerVitalsPass::Execute(gldx::RenderFrame& frame) {
     }
     if (!telemetry_.showHud || !telemetry_.showVitals) return;
 
-    const float w = 320.0f;
-    const float h = 22.0f;
-    const float x = static_cast<float>(frame.fbWidth) - w - 20.0f;
-    const float y = 20.0f;
+    const float s = std::clamp(std::min(frame.fbWidth / 1280.0f,
+                                       frame.fbHeight / 720.0f), 0.75f, 1.5f);
+    const float w = 360.0f * s;
+    const float h = 128.0f * s;
+    const float x = static_cast<float>(frame.fbWidth) - w - 20.0f * s;
+    const float y = 20.0f * s;
     const float ratio = telemetry_.maxHealth > 0
         ? std::clamp(static_cast<float>(telemetry_.health) / telemetry_.maxHealth, 0.0f, 1.0f)
         : 0.0f;
-    const glm::vec4 fill = ratio > 0.55f ? glm::vec4(0.20f, 0.85f, 0.48f, 0.95f)
-        : (ratio > 0.25f ? glm::vec4(0.95f, 0.68f, 0.16f, 0.95f)
-                         : glm::vec4(0.94f, 0.20f, 0.16f, 0.95f));
-    batch.Begin(white, frame.fbWidth, frame.fbHeight);
-    batch.Draw(white, x - 8.0f, y - 8.0f, w + 16.0f, 104.0f,
-               glm::vec4(0.015f, 0.035f, 0.06f, 0.68f));
-    batch.Draw(white, x, y, w, h, glm::vec4(0.05f, 0.08f, 0.10f, 0.88f));
-    if (ratio > 0.0f) batch.Draw(white, x, y, w * ratio, h, fill);
+    const glm::vec4 fill = ratio > 0.55f ? glm::vec4(0.16f, 0.86f, 0.60f, 0.90f)
+        : (ratio > 0.25f ? glm::vec4(0.95f, 0.65f, 0.20f, 0.92f)
+                         : glm::vec4(0.94f, 0.22f, 0.28f, 0.92f));
+    const float barX = x + 18.0f * s;
+    const float barY = y + 50.0f * s;
+    const float barW = w - 36.0f * s;
+    const float barH = 22.0f * s;
+
+    if (glassReady_ && frame.post) {
+        const auto time = gldx::win::App::Now();
+        glass_.Draw(frame.post->ldrColor().id(), x, y, w, h, 22.0f * s,
+                    glm::vec4(0.24f, 0.38f, 0.68f, 0.72f),
+                    frame.fbWidth, frame.fbHeight, time);
+        glass_.Draw(frame.post->ldrColor().id(), barX, barY, barW, barH, 11.0f * s,
+                    glm::vec4(0.03f, 0.09f, 0.16f, 0.86f),
+                    frame.fbWidth, frame.fbHeight, time);
+        if (ratio > 0.0f) {
+            glass_.Draw(frame.post->ldrColor().id(), barX, barY, barW * ratio, barH,
+                        11.0f * s, fill, frame.fbWidth, frame.fbHeight, time);
+        }
+    } else {
+        batch.Begin(white, frame.fbWidth, frame.fbHeight);
+        batch.Draw(white, x, y, w, h, glm::vec4(0.04f, 0.08f, 0.16f, 0.82f));
+        batch.Draw(white, barX, barY, barW, barH, glm::vec4(0.03f, 0.06f, 0.10f, 0.88f));
+        if (ratio > 0.0f) batch.Draw(white, barX, barY, barW * ratio, barH, fill);
+        batch.End();
+    }
+
     if (frame.overlay.font) {
+        batch.Begin(white, frame.fbWidth, frame.fbHeight);
         char text[96];
         std::snprintf(text, sizeof(text), "生命 %d / %d", telemetry_.health, telemetry_.maxHealth);
-        gldx::TextRenderer::Draw(batch, *frame.overlay.font, text, x, y + 30.0f, 20.0f,
-                                 glm::vec4(0.92f, 0.97f, 1.0f, 0.96f));
+        gldx::TextRenderer::Draw(batch, *frame.overlay.font, text, x + 18.0f * s, y + 12.0f * s,
+                                 22.0f * s, glm::vec4(0.92f, 0.97f, 1.0f, 0.96f));
         std::snprintf(text, sizeof(text), "经验 %d | 击杀 %d", telemetry_.experience, telemetry_.kills);
-        gldx::TextRenderer::Draw(batch, *frame.overlay.font, text, x + 158.0f, y + 30.0f, 20.0f,
-                                 glm::vec4(0.78f, 0.86f, 0.94f, 0.90f));
+        gldx::TextRenderer::Draw(batch, *frame.overlay.font, text, x + 190.0f * s, y + 15.0f * s,
+                                 18.0f * s, glm::vec4(0.64f, 0.87f, 1.0f, 0.94f));
         std::snprintf(text, sizeof(text), "怪物 %d / %d", telemetry_.aliveEnemies, telemetry_.monsterCap);
-        gldx::TextRenderer::Draw(batch, *frame.overlay.font, text, x, y + 56.0f, 18.0f,
-                                 glm::vec4(0.65f, 0.83f, 0.95f, 0.90f));
+        gldx::TextRenderer::Draw(batch, *frame.overlay.font, text, x + 18.0f * s, y + 88.0f * s,
+                                 18.0f * s, glm::vec4(0.68f, 0.82f, 0.96f, 0.92f));
+        batch.End();
     }
-    batch.End();
 }
 
 } // namespace game

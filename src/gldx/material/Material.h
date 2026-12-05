@@ -63,6 +63,8 @@ struct PbrMaterial final : Material {
     float roughness  = 0.5f;
     float normalScale = 1.0f;
     float alphaCutoff = 0.0f;   // 0 disables alpha-test discard
+    // HDR emission added after direct and image-based lighting.
+    glm::vec3 emission{0.0f};
 
     // Non-owning: the textures must outlive the material (AssetManager owns them).
     const Texture2D* albedo     = nullptr;
@@ -82,6 +84,7 @@ struct PbrMaterial final : Material {
         program.Set("uRoughness",   std::clamp(roughness, 0.035f, 1.0f));
         program.Set("uNormalScale", normalScale);
         program.Set("uAlphaCutoff", alphaCutoff);
+        program.Set("uEmission", emission);
 
         program.Set("uAlbedo",     static_cast<int>(texunit::albedo));
         program.Set("uMetalRough", static_cast<int>(texunit::metalRough));

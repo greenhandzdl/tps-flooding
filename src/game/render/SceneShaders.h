@@ -34,6 +34,7 @@ in vec3 vWorldPos;
 in vec3 vNormal;
 in vec4 vColor;
 out vec4 FragColor;
+uniform vec3 uEmission;
 )GLSL") + kLightingBlock + R"GLSL(
 const float PI = 3.14159265359;
 float D_GGX(float NoH, float a) {
@@ -78,7 +79,7 @@ void main() {
         color += (albedo * (1.0 - pF) / PI + pSpec)
                * points[i].colorIntensity.rgb * points[i].colorIntensity.w * atten * pNoL;
     }
-    FragColor = vec4(StyleFog(color, vWorldPos), 1.0);
+    FragColor = vec4(StyleFog(color + uEmission, vWorldPos), 1.0);
 }
 )GLSL";
 
@@ -87,6 +88,7 @@ in vec3 vWorldPos;
 in vec3 vNormal;
 in vec4 vColor;
 out vec4 FragColor;
+uniform vec3 uEmission;
 )GLSL") + kLightingBlock + gldx::shaders::kToonLighting + R"GLSL(
 void main() {
     vec3 N = normalize(vNormal);
@@ -98,7 +100,7 @@ void main() {
     color += ambientTint.rgb * albedo * 0.22;
     float rim = pow(1.0 - max(dot(N, V), 0.0), 3.0);
     color += rim * 0.025 * dirColor.rgb * dirColor.w * albedo;
-    FragColor = vec4(StyleFog(color, vWorldPos), 1.0);
+    FragColor = vec4(StyleFog(color + uEmission, vWorldPos), 1.0);
 }
 )GLSL";
 
@@ -107,6 +109,7 @@ in vec3 vWorldPos;
 in vec3 vNormal;
 in vec4 vColor;
 out vec4 FragColor;
+uniform vec3 uEmission;
 )GLSL") + kLightingBlock + gldx::shaders::kToonLighting + R"GLSL(
 void main() {
     vec3 N = normalize(vNormal);
@@ -131,7 +134,7 @@ void main() {
         color += (ToonTint(albedo, pNoL) * pNoL / 3.14159265359 + pSpec)
                * points[i].colorIntensity.rgb * points[i].colorIntensity.w * atten;
     }
-    FragColor = vec4(StyleFog(color, vWorldPos), 1.0);
+    FragColor = vec4(StyleFog(color + uEmission, vWorldPos), 1.0);
 }
 )GLSL";
 

@@ -78,6 +78,11 @@ inline constexpr std::string_view kGameTextManifest = R"MANIFEST(
 调试信息
 着色风格
 场景分辨率
+渲染设置
+场景设置
+界面设置
+音频设置
+游戏设置
 白天
 黄昏
 夜晚

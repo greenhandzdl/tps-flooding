@@ -112,11 +112,15 @@ void SlashEffect::Rebuild() {
             const float radius = side == 0 ? 0.12f : 0.72f;
             const float x = std::sin(angle) * radius;
             const float z = std::cos(angle) * radius;
-            const float c = std::cos(yaw_), s = std::sin(yaw_);
+            const glm::vec3 forward = glm::normalize(direction_);
+            glm::vec3 right = glm::cross(glm::vec3(0.0f, 1.0f, 0.0f), forward);
+            if (glm::dot(right, right) < 1.0e-6f) right = glm::vec3(1.0f, 0.0f, 0.0f);
+            else right = glm::normalize(right);
+            const glm::vec3 up = glm::normalize(glm::cross(forward, right));
             gldx::Vertex vertex;
-            vertex.position = position_ + glm::vec3(c * x + s * z,
-                0.04f * std::sin(age_ * 12.0f), -s * x + c * z);
-            vertex.normal = glm::vec3(0.0f, 1.0f, 0.0f);
+            vertex.position = position_ + right * x + forward * z
+                + up * (0.04f * std::sin(age_ * 12.0f));
+            vertex.normal = up;
             vertex.uv = glm::vec2(u, static_cast<float>(side));
             const float alpha = fade * (side == 0 ? 0.18f : 0.90f) * (0.65f + 0.35f * u);
             vertex.color = side == 0

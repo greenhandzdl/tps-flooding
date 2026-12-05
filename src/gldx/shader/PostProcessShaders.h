@@ -104,7 +104,7 @@ void main() {
     vec3 color = texture(uScene, vUV).rgb;
     float centerLuma = Luma(color);
     // Derivative-based ink edges avoid four extra texture reads per pixel.
-    float edge = fwidth(centerLuma);
+    float edge = fwidth(centerLuma) * 1.35;
     float ink = smoothstep(0.015, 0.060, edge) * uOutlineStrength;
     color *= mix(vec3(1.0), vec3(0.62, 0.70, 0.86), ink);
     color += texture(uBloom, vUV).rgb * uBloomStrength;

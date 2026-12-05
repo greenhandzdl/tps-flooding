@@ -18,6 +18,8 @@ public:
     ~MapWindow();
 
     bool ActivateAnchor(int index);
+    bool ClickAt(glm::vec2 logicalPosition);
+    void Focus();
     [[nodiscard]] bool CaptureScreenshot(const std::string& path) const;
 
     MapWindow(const MapWindow&) = delete;

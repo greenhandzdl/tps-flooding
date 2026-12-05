@@ -20,17 +20,31 @@ import gldxwin;
 namespace game {
 namespace {
 
+float Smooth01(float value) {
+    const float t = std::clamp(value, 0.0f, 1.0f);
+    return t * t * (3.0f - 2.0f * t);
+}
+
+glm::vec3 Mix(const glm::vec3& a, const glm::vec3& b, float t) {
+    return a + (b - a) * std::clamp(t, 0.0f, 1.0f);
+}
+
 glm::vec4 BiomeColor(const Terrain& terrain, float x, float z) {
     const float height = terrain.HeightAt(x, z);
-    if (height <= Terrain::kWaterLevel + 0.05f)
-        return {0.08f, 0.27f, 0.48f, 0.96f};
-    if (height < 1.0f) return {0.62f, 0.53f, 0.31f, 0.96f};
-    if (height < Terrain::kSnowLevel) {
-        const float slope = 1.0f - terrain.NormalAt(x, z).y;
-        return slope > 0.25f ? glm::vec4(0.32f, 0.31f, 0.28f, 0.96f)
-                             : glm::vec4(0.18f, 0.43f, 0.20f, 0.96f);
+    if (height <= Terrain::kWaterLevel) {
+        const float t = Smooth01((height + 16.0f) / 16.0f);
+        return glm::vec4(Mix(glm::vec3(0.025f, 0.08f, 0.22f),
+                             glm::vec3(0.06f, 0.38f, 0.58f), t), 0.96f);
     }
-    return {0.83f, 0.88f, 0.94f, 0.98f};
+    glm::vec3 color = Mix(glm::vec3(0.66f, 0.57f, 0.34f),
+                          glm::vec3(0.22f, 0.48f, 0.22f),
+                          Smooth01((height - 0.35f) / 2.8f));
+    color = Mix(color, glm::vec3(0.38f, 0.31f, 0.40f),
+                Smooth01((height - 5.0f) / 5.0f));
+    color = Mix(color, glm::vec3(0.88f, 0.92f, 0.98f),
+                Smooth01((height - 11.0f) / 5.0f));
+    const float contour = 0.96f + 0.04f * std::sin(height * 1.45f);
+    return glm::vec4(color * contour, 0.98f);
 }
 
 } // namespace
@@ -49,6 +63,7 @@ MapWindow::MapWindow(const World& world, const Character& player,
       }()),
       callbacks_(std::move(callbacks)) {
     GenerateAnchors();
+    Focus();
     window_.SetCloseOnEsc(false);
     window_.OnCreate([this](gldx::win::Window&) { InitGL(); });
     window_.OnFrame([this](gldx::win::FrameInfo& info) { Render(info); });
@@ -60,19 +75,33 @@ MapWindow::MapWindow(const World& world, const Character& player,
         }
     });
     window_.OnCursor([this](gldx::win::Window&, gldx::win::Vec2d position) {
-        cursor_ = glm::vec2(static_cast<float>(position.x), static_cast<float>(position.y));
+        const auto size = window_.Size();
+        const float sx = size.x > 0.0 ? static_cast<float>(fbWidth_) / static_cast<float>(size.x) : 1.0f;
+        const float sy = size.y > 0.0 ? static_cast<float>(fbHeight_) / static_cast<float>(size.y) : 1.0f;
+        cursor_ = glm::vec2(static_cast<float>(position.x) * sx,
+                            static_cast<float>(position.y) * sy);
         hoveredAnchor_ = AnchorAtCursor();
     });
     window_.OnMouseButton([this](gldx::win::Window&, gldx::win::MouseButton button,
                                  gldx::win::KeyAction action, int) {
         if (button != gldx::win::MouseButton::Left
             || action != gldx::win::KeyAction::Press) return;
-        if (cursor_.x >= fbWidth_ - 72.0f && cursor_.y <= 72.0f) {
-            if (callbacks_.onClose) callbacks_.onClose();
-            return;
-        }
-        ActivateAnchor(AnchorAtCursor());
+        const auto position = window_.CursorPos();
+        ClickAt({position.x, position.y});
     });
+}
+
+bool MapWindow::ClickAt(glm::vec2 logicalPosition) {
+    const auto size = window_.Size();
+    const float sx = size.x > 0.0 ? static_cast<float>(fbWidth_) / static_cast<float>(size.x) : 1.0f;
+    const float sy = size.y > 0.0 ? static_cast<float>(fbHeight_) / static_cast<float>(size.y) : 1.0f;
+    cursor_ = glm::vec2(logicalPosition.x * sx, logicalPosition.y * sy);
+    hoveredAnchor_ = AnchorAtCursor();
+    if (cursor_.x >= fbWidth_ - 72.0f && cursor_.y <= 72.0f) {
+        if (callbacks_.onClose) callbacks_.onClose();
+        return true;
+    }
+    return ActivateAnchor(AnchorAtCursor());
 }
 
 bool MapWindow::ActivateAnchor(int index) {
@@ -84,6 +113,13 @@ bool MapWindow::ActivateAnchor(int index) {
 
 bool MapWindow::CaptureScreenshot(const std::string& path) const {
     return window_.CaptureScreenshot(path);
+}
+
+void MapWindow::Focus() {
+    window_.SetCursorCaptured(false);
+    window_.SetCursorVisible(true);
+    window_.SetRawMouseInput(false);
+    window_.Focus();
 }
 
 MapWindow::~MapWindow() {

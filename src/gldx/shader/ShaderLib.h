@@ -97,6 +97,7 @@ uniform int   uHasNormal;
 uniform int   uHasAo;
 uniform int   uUseShadow;
 uniform int   uUseIbl;
+uniform vec3  uEmission;
 uniform vec4  uBaseColor;        // rgba fallback
 uniform float uMetallic;
 uniform float uRoughness;
@@ -168,7 +169,7 @@ float ShadowFactor(vec3 worldPos, vec3 N, vec3 L) {
     if (uUseShadow != 1) return 1.0;
     float viewDepth = length(worldPos - cameraPos.xyz);
     float layer = CascadeLayer(viewDepth);
-    vec4 lp = lightMat[int(layer)] * vec4(worldPos + N * 0.002, 1.0);
+    vec4 lp = lightMat[int(layer)] * vec4(worldPos + N * 0.004, 1.0);
     vec3 proj = lp.xyz / lp.w * 0.5 + 0.5;
     if (proj.z > 1.0) return 1.0;
     // 3x3 PCF: for sampler2DArrayShadow texture() takes vec4(s, t, layer, ref).
@@ -219,7 +220,7 @@ void main() {
         float G = GeometrySmith(N, V, L, roughness);
         vec3 spec = (D * G * F) / max(4.0 * max(dot(N, V), 0.0) * NdotL + 1e-4, 1e-4);
         vec3 kD = (1.0 - F) * (1.0 - metallic);
-        spec *= 3.0;   // lift the sun highlight into HDR so the bloom bright pass keys on it
+        spec *= 1.6;   // restrained HDR highlight; rough ground should stay matte
         Lo += (kD * albedo / PI + spec) * radiance * NdotL * ShadowFactor(vWorldPos, N, L);
     }
 
@@ -258,7 +259,7 @@ void main() {
         ambient *= ao;
     }
 
-    vec3 color = ambient + Lo;
+    vec3 color = ambient + Lo + uEmission;
     // Linear HDR output; exposure + ACES tone map + gamma live in the Phase 3
     // post-process composite (see PostProcessShaders.h / PostProcessChain).
     color = ApplyFog(color, vWorldPos);
@@ -298,6 +299,7 @@ uniform int uHasMetalRough;
 uniform int uHasNormal;
 uniform int uHasAo;
 uniform int uUseShadow;
+uniform vec3 uEmission;
 uniform vec4 uBaseColor;
 uniform float uMetallic;
 uniform float uRoughness;
@@ -338,7 +340,7 @@ float StyleShadow(vec3 worldPos, vec3 N, vec3 L) {
     if (viewDepth < cascadeSplits.x) layer = 0.0;
     else if (viewDepth < cascadeSplits.y) layer = 1.0;
     else if (viewDepth < cascadeSplits.z) layer = 2.0;
-    vec4 lp = lightMat[int(layer)] * vec4(worldPos + N * 0.002, 1.0);
+    vec4 lp = lightMat[int(layer)] * vec4(worldPos + N * 0.004, 1.0);
     vec3 proj = lp.xyz / lp.w * 0.5 + 0.5;
     if (proj.z > 1.0) return 1.0;
     ivec3 sz = textureSize(uShadowMap, 0);
@@ -382,7 +384,7 @@ void main() {
         color += albedo * points[i].colorIntensity.rgb * points[i].colorIntensity.w
                * atten * dWrapped * 0.18;
     }
-    FragColor = vec4(StyleFog(color, vWorldPos), surface.a);
+    FragColor = vec4(StyleFog(color + uEmission, vWorldPos), surface.a);
 }
 )GLSL";
 
@@ -436,7 +438,7 @@ void main() {
                   + specularTint * pSpec * 0.35)
                * points[i].colorIntensity.rgb * points[i].colorIntensity.w * atten;
     }
-    FragColor = vec4(StyleFog(color, vWorldPos), surface.a);
+    FragColor = vec4(StyleFog(color + uEmission, vWorldPos), surface.a);
 }
 )GLSL";
 

@@ -383,10 +383,14 @@ bool ZombieManager::Attack(const glm::vec3& origin, const glm::vec3& forward, in
 
 bool ZombieManager::AttackProjectile(const glm::vec3& center, float radius, int damage) {
     if (damage <= 0) return false;
+    float closest = 1.0e9f;
+    float closestVertical = 1.0e9f;
     for (auto& zombie : zombies_) {
         if (!zombie.alive || !zombie.spawned) continue;
         const glm::vec2 offset(center.x - zombie.position.x, center.z - zombie.position.z);
         const float vertical = std::abs(center.y - (zombie.position.y + 0.90f));
+        closest = std::min(closest, glm::length(offset));
+        closestVertical = std::min(closestVertical, vertical);
         if (glm::length(offset) > radius + 0.55f || vertical > 1.20f) continue;
         zombie.health = std::max(0, zombie.health - damage);
         if (std::getenv("GLDX_GAME_TRACE")) {
@@ -396,6 +400,10 @@ bool ZombieManager::AttackProjectile(const glm::vec3& center, float radius, int 
         zombie.hitFlash = 1.0f;
         if (zombie.health == 0) Kill(zombie);
         return true;
+    }
+    if (std::getenv("GLDX_GAME_TRACE") && closest < 2.5f) {
+        std::fprintf(stderr, "[trace] projectile near-miss horizontal=%.3f vertical=%.3f\n",
+                     closest, closestVertical);
     }
     return false;
 }

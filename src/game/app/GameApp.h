@@ -48,7 +48,7 @@ struct GameOptions {
     bool anime = true;
     float animeStrength = 0.35f;
     bool outline = true;
-    float outlineStrength = 0.35f;
+    float outlineStrength = 0.50f;
     float bloomStrength = 0.25f;
     float bloomThreshold = 1.0f;
     float regenRate = 3.0f;
@@ -84,6 +84,7 @@ private:
     void HandleCommand(int command);
     void UpdateMenuState();
     void UpdateEnvironment();
+    [[nodiscard]] const char* EnvironmentMusic() const noexcept;
     void ToggleMap();
     void CloseMap();
     void TeleportToAnchor(glm::vec2 anchor);
@@ -120,6 +121,7 @@ private:
     Screen mapReturnScreen_ = Screen::Playing;
     MenuVisualState menuState_;
     Screen settingsReturn_ = Screen::MainMenu;
+    Screen bindingsReturn_ = Screen::Settings;
     DeferredScenePass* deferred_ = nullptr;
     SlashEffect* slash_ = nullptr;
     Water* water_ = nullptr;

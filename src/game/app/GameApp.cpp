@@ -20,6 +20,8 @@ import gldxcli;
 
 #include "game/app/GameApp.h"
 #include "game/character/CharacterPass.h"
+#include "game/character/CharacterDepthPass.h"
+#include "game/enemies/ZombieDepthPass.h"
 #include "game/enemies/ZombiePass.h"
 #include "game/render/DeferredScenePass.h"
 #include "game/render/ScenePass.h"
@@ -217,6 +219,8 @@ GameApp::GameApp(gldx::win::Window& window, GameOptions options)
     if (options_.shadows) {
         renderer_.AddPass(std::make_unique<gldx::ShadowPass>());
         renderer_.AddPass(std::make_unique<WorldShadowPass>(world_, *instanceDepth_));
+        renderer_.AddPass(std::make_unique<CharacterDepthPass>(character_));
+        renderer_.AddPass(std::make_unique<ZombieDepthPass>(zombies_));
     }
     if (options_.pipeline == RenderPipeline::Hybrid) {
         auto deferred = std::make_unique<DeferredScenePass>(world_, environment_, options_.ssao);
@@ -284,19 +288,27 @@ void GameApp::ToggleMap() {
     if (menu_.screen() != Screen::Playing && menu_.screen() != Screen::Paused) return;
     mapReturnScreen_ = menu_.screen();
     if (menu_.screen() == Screen::Playing) SetScreen(Screen::Paused);
+    // Release the main window before creating and focusing the map. This is a
+    // native GLFW transition, not only the Input boolean used by gameplay.
+    window_.SetCursorCaptured(false);
+    window_.SetCursorVisible(true);
     MapWindow::Callbacks callbacks;
     callbacks.onTeleport = [this](glm::vec2 anchor) { TeleportToAnchor(anchor); };
     callbacks.onClose = [this] { CloseMap(); };
     map_ = std::make_unique<MapWindow>(world_, character_, zombies_, std::move(callbacks));
     glfwMakeContextCurrent(window_.Handle());
+    map_->Focus();
 }
 
 void GameApp::CloseMap() {
     if (!map_) return;
     map_.reset();
     glfwMakeContextCurrent(window_.Handle());
+    window_.Focus();
     if (mapReturnScreen_ == Screen::Playing && menu_.screen() == Screen::Paused)
         SetScreen(Screen::Playing);
+    window_.SetCursorCaptured(menu_.screen() == Screen::Playing && !options_.scripted);
+    window_.SetCursorVisible(menu_.screen() != Screen::Playing || options_.scripted);
 }
 
 void GameApp::TeleportToAnchor(glm::vec2 anchor) {
@@ -321,10 +333,12 @@ void GameApp::SetScreen(Screen screen) {
         runStartedAt_ += std::max(0.0, latestFrameTime_ - nonPlayingStartedAt_);
         nonPlayingStartedAt_ = -1.0;
     }
+    if (std::getenv("GLDX_GAME_TRACE"))
+        std::fprintf(stderr, "[trace] screen %d -> %d\n",
+                     static_cast<int>(previous), static_cast<int>(screen));
     menu_.SetScreen(screen);
     input_.SetCaptured(screen == Screen::Playing && !options_.scripted);
-    audio_.StartMusic(screen == Screen::Playing
-        ? (character_.swimming() ? "water" : "island") : "menu");
+    audio_.StartMusic(screen == Screen::Playing ? EnvironmentMusic() : "menu");
     UpdateMenuState();
 }
 
@@ -394,7 +408,7 @@ void GameApp::HandleEscape() {
         case Screen::Playing: SetScreen(Screen::Paused); break;
         case Screen::Paused: SetScreen(Screen::Playing); break;
         case Screen::Settings:
-        case Screen::Bindings: SetScreen(settingsReturn_); break;
+        case Screen::Bindings: SetScreen(bindingsReturn_); break;
         case Screen::Victory:
         case Screen::Defeat: SetScreen(Screen::MainMenu); break;
         case Screen::MainMenu: window_.Close(); break;
@@ -418,10 +432,13 @@ void GameApp::HandleMenuAction(MenuAction action) {
             SetScreen(Screen::Settings);
             break;
         case MenuAction::OpenBindings:
-            settingsReturn_ = menu_.screen();
+            bindingsReturn_ = menu_.screen();
             SetScreen(Screen::Bindings);
             break;
-        case MenuAction::Back: SetScreen(settingsReturn_); break;
+        case MenuAction::Back:
+            if (menu_.screen() == Screen::Bindings) SetScreen(bindingsReturn_);
+            else SetScreen(settingsReturn_);
+            break;
         case MenuAction::ToggleBloom: options_.bloom = !options_.bloom; break;
         case MenuAction::ToggleSSAO: options_.ssao = !options_.ssao; break;
         case MenuAction::CycleScene: {
@@ -546,9 +563,8 @@ void GameApp::HandleCommand(int command) {
         case 60: {
             using gldx::win::Key;
             using gldx::win::KeyAction;
-            menu_.HandleKey(Key::Right, KeyAction::Press);
-            for (int i = 0; i < 8; ++i) menu_.HandleKey(Key::Down, KeyAction::Press);
-            menu_.HandleKey(Key::Enter, KeyAction::Press);
+            for (int i = 0; i < 8; ++i) menu_.ScrollSettings(1);
+            menu_.HandleClick({700.0, 350.0}, {1280.0, 720.0}, 2560, 1440);
             menu_.HandleKey(Key::Backspace, KeyAction::Press);
             menu_.HandleKey(Key::Backspace, KeyAction::Press);
             menu_.HandleChar('2');
@@ -559,7 +575,7 @@ void GameApp::HandleCommand(int command) {
             break;
         }
         case 62:
-            for (int i = 0; i < 4; ++i) menu_.ScrollSettings(1);
+            for (int i = 0; i < 20; ++i) menu_.ScrollSettings(1);
             break;
         case 63:
             menu_.ScrollSettings(-1);
@@ -572,12 +588,22 @@ void GameApp::HandleCommand(int command) {
             menu_.HandleKey(gldx::win::Key::Right, gldx::win::KeyAction::Press);
             menu_.CycleBindingKey(1);
             break;
+        case 70: if (map_) (void)map_->ClickAt({860.0f, 40.0f}); break;
+        case 71: (void)menu_.HandleClick({640.0, 590.0}, {1280.0, 720.0}, 2560, 1440); break;
+        case 72:
+            (void)menu_.HandleClick({1190.0, 400.0}, {1280.0, 720.0}, 2560, 1440);
+            menu_.HandleCursor({1190.0, 520.0}, {1280.0, 720.0}, 2560, 1440);
+            menu_.EndSliderDrag();
+            break;
+        case 69:
+            HandleMenuAction(MenuAction::Back);
+            HandleMenuAction(MenuAction::Back);
+            break;
         case 61: {
             using gldx::win::Key;
             using gldx::win::KeyAction;
-            menu_.HandleKey(Key::Right, KeyAction::Press);
-            for (int i = 0; i < 8; ++i) menu_.HandleKey(Key::Down, KeyAction::Press);
-            menu_.HandleKey(Key::Enter, KeyAction::Press);
+            for (int i = 0; i < 8; ++i) menu_.ScrollSettings(1);
+            menu_.HandleClick({700.0, 350.0}, {1280.0, 720.0}, 2560, 1440);
             menu_.HandleKey(Key::Backspace, KeyAction::Press);
             menu_.HandleKey(Key::Backspace, KeyAction::Press);
             menu_.HandleChar('1');
@@ -672,7 +698,6 @@ void GameApp::UpdateFixed(float dt, const CharacterIntent& intent) {
     const bool swimming = character_.swimming();
     if (swimming != wasSwimming_) {
         audio_.Play(swimming ? Sound::SplashEnter : Sound::SplashExit);
-        audio_.StartMusic(swimming ? "water" : "island");
         wasSwimming_ = swimming;
         swimSfxClock_ = 0.0f;
     }
@@ -757,6 +782,12 @@ bool GameApp::LoadSkyTexture(SceneTime scene) {
     return skyImage_.valid();
 }
 
+const char* GameApp::EnvironmentMusic() const noexcept {
+    if (weatherType_ == WeatherType::Rain) return "rain";
+    if (weatherType_ == WeatherType::Snow) return "snow";
+    return scene_ == SceneTime::Night ? "wind" : "island";
+}
+
 void GameApp::UpdateEnvironment() {
     switch (scene_) {
         case SceneTime::Day:
@@ -803,11 +834,7 @@ void GameApp::UpdateEnvironment() {
     }
     lightSetup_.points = world_.UpdateLamps(scene_ == SceneTime::Night
         ? LampMode::Night : (scene_ == SceneTime::Sunset ? LampMode::Dusk : LampMode::Off));
-    if (menu_.screen() == Screen::Playing && !character_.swimming()) {
-        if (weatherType_ == WeatherType::Rain) audio_.StartMusic("rain");
-        else if (weatherType_ == WeatherType::Snow) audio_.StartMusic("snow");
-        else audio_.StartMusic(scene_ == SceneTime::Night ? "wind" : "island");
-    }
+    if (menu_.screen() == Screen::Playing) audio_.StartMusic(EnvironmentMusic());
     if (scene_ != lastEnvironmentScene_ && std::getenv("GLDX_GAME_TRACE")) {
         std::fprintf(stderr, "[trace] scene=%d lamps=%zu range=%.1f intensity=%.1f\n",
                      static_cast<int>(scene_), lightSetup_.points.size(),

@@ -202,7 +202,7 @@ void PostProcessChain::RenderBloom() {
     // up back in bloomA after each full H+V pair. Spread >1 pushes the kernel
     // taps past adjacent texels so a 1-2px specular hot spot grows into a soft,
     // visible halo rather than blurring away to nothing.
-    const float spread = 4.0f;
+    const float spread = 2.2f;
     blur_.Use();
     blur_.Set("uImage", 0);
     for (int i = 0; i < bloomIterations_; ++i) {

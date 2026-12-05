@@ -35,6 +35,7 @@ public:
     void Update(float dt, double time);
     void Reset();
     void BuildLamps();
+    void BuildDistantLamps(glm::vec2 focus);
     [[nodiscard]] std::vector<gldx::PointLight> UpdateLamps(LampMode mode);
     void DrawInstances(gldx::RenderFrame& frame) const;
     void DrawInstancesGBuffer(const gldx::ShaderProgram& program,
@@ -95,6 +96,7 @@ private:
         gldx::SceneNode* pole = nullptr;
         gldx::SceneNode* arm = nullptr;
         gldx::SceneNode* shade = nullptr;
+        gldx::SceneNode* interior = nullptr;
         gldx::SceneNode* bulb = nullptr;
         glm::vec3 position{0.0f};
     };
@@ -102,10 +104,18 @@ private:
     gldx::Mesh lampPoleMesh_;
     gldx::Mesh lampArmMesh_;
     gldx::Mesh lampShadeMesh_;
+    gldx::Mesh lampInteriorMesh_;
     gldx::Mesh lampBulbMesh_;
     gldx::PbrMaterial lampPoleMaterial_;
+    gldx::PbrMaterial lampInteriorMaterial_;
     gldx::PbrMaterial lampBulbMaterial_;
     std::vector<Lamp> lamps_;
+
+    gldx::InstancedMesh lampPoleInstances_;
+    gldx::InstancedMesh lampShadeInstances_;
+    gldx::InstancedMesh lampBulbInstances_;
+    std::vector<glm::vec3> distantLampPositions_;
+    bool distantLampsVisible_ = false;
 
     gldx::Mesh targetMesh_;
     std::vector<Target> targets_;

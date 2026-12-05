@@ -2,6 +2,8 @@
 
 #include <glm/glm.hpp>
 
+#include "game/ui/LiquidGlass.h"
+
 namespace game {
 
 struct Telemetry {
@@ -49,10 +51,14 @@ private:
 class PlayerVitalsPass final : public gldx::RenderPass {
 public:
     explicit PlayerVitalsPass(const Telemetry& telemetry)
-        : RenderPass("PlayerVitals"), telemetry_(telemetry) {}
+        : RenderPass("PlayerVitals"), telemetry_(telemetry) {
+        glassReady_ = glass_.Init();
+    }
     void Execute(gldx::RenderFrame& frame) override;
 private:
     const Telemetry& telemetry_;
+    LiquidGlassRenderer glass_;
+    bool glassReady_ = false;
 };
 
 } // namespace game
