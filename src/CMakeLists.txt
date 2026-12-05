@@ -37,6 +37,20 @@ set_target_properties(${TARGET_NAME} PROPERTIES
     OUTPUT_NAME ${APP_OUTPUT_NAME}
     RUNTIME_OUTPUT_DIRECTORY ${CMAKE_RUNTIME_OUTPUT_DIRECTORY})
 
+# Runtime assets are staged only when packaging, not after every recompile.
+# 'cmake --build build --target stage_game' or the CI install step creates one
+# relocatable directory containing the executable and all resources it needs.
+if(GLDX_BUNDLE_ASSETS)
+    install(TARGETS ${TARGET_NAME} RUNTIME DESTINATION .)
+    install(DIRECTORY ${CMAKE_SOURCE_DIR}/src/assets/ DESTINATION src/assets)
+    install(DIRECTORY ${CMAKE_SOURCE_DIR}/assets/ DESTINATION assets)
+
+    add_custom_target(stage_game
+        COMMAND ${CMAKE_COMMAND} --install ${CMAKE_BINARY_DIR}
+                --config $<CONFIG> --prefix ${CMAKE_RUNTIME_OUTPUT_DIRECTORY}
+        COMMENT "Stage IslandRoam executable and runtime assets")
+endif()
+
 # MSVC: /bigobj for the same reason every demo target carries it (see
 # src/demo/CMakeLists.txt) - this TU imports three modules. It is NOT a C1605 /
 # C2011 fix; what fixes those is the module-environment rule in

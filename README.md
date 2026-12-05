@@ -99,11 +99,22 @@ cmake --build build --target GLFW_Template
 ./output/IslandRoam
 ```
 
+### 可运行打包
+
+普通编译不重复复制 290MB 资源；需要可直接分发的目录时执行：
+
+```bash
+cmake --build build --target stage_game
+```
+
+该目标把 `IslandRoam`、`src/assets`（模型、天空、天气纹理）和 `assets`（音频）安装到 `output/`，解压后可直接运行。CI 在推送 `v*` 标签时会对 Linux、macOS、Windows 三平台执行同样的安装步骤，并把三个含完整资源的 zip 自动上传到对应 GitHub Release。
+
 ### CMake 选项
 
 | 变量 | 默认值 | 用途 |
 | --- | --- | --- |
 | `GLDX_BUILD_DEMOS` | `ON` | 是否构建模板保留的 28 个 demo；设为 `OFF` 可显著缩短游戏构建 |
+| `GLDX_BUNDLE_ASSETS` | `ON` | 打包时把可执行文件与全部运行资源安装到同一目录 |
 | `GLDX_OUTPUT_DIR_NAME` | `output` | 可执行文件和默认模型缓存的输出目录名；仅接受单级目录名 |
 | `GLDX_ENABLE_ASSIMP` | `ON` | 是否启用 Assimp 模型导入 |
 | `GLDX_ENABLE_FREETYPE` | `ON` | 是否使用 FreeType；关闭后回退到 stb_truetype |

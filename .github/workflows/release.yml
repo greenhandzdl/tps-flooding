@@ -4,6 +4,7 @@ name: Build & Release
 on:
   push:
     branches: [master, main]
+    tags: ['v*']
   pull_request:
     branches: [master, main]
   workflow_dispatch:
@@ -279,8 +280,14 @@ jobs:
         run: bash scripts/msvc-object-probe.sh build
 
       # ------------------------------------------------------------------
-      # 打包产物
+      # 打包产物：安装阶段把可执行文件与运行资源放入同一目录
       # ------------------------------------------------------------------
+      - name: Stage executable and runtime assets
+        shell: bash
+        env:
+          BUILD_TYPE: ${{ inputs.build_type || 'Release' }}
+        run: cmake --install build --config "$BUILD_TYPE" --prefix package
+
       - name: Stage runtime DLLs & package (Windows)
         if: matrix.os == 'windows'
         shell: pwsh
@@ -288,8 +295,8 @@ jobs:
           ARTIFACT: ${{ matrix.artifact }}
         run: |
           # vcpkg 默认 shared triplet，glfw 运行期需要 dll，一并放入 output/
-          Copy-Item "$env:VCPKG_PATH\installed\x64-windows\bin\*.dll" "$env:OUTPUT_DIR_NAME/" -Force
-          Compress-Archive -Path "$env:OUTPUT_DIR_NAME/*" -DestinationPath "$env:ARTIFACT.zip"
+          Copy-Item "$env:VCPKG_PATH\installed\x64-windows\bin\*.dll" "package/" -Force
+          Compress-Archive -Path "package/*" -DestinationPath "$env:ARTIFACT.zip"
 
       - name: Package (Linux / macOS)
         if: matrix.os != 'windows'
@@ -297,7 +304,7 @@ jobs:
         env:
           ARTIFACT: ${{ matrix.artifact }}
         run: |
-          cd "$OUTPUT_DIR_NAME"
+          cd package
           zip -r "../$ARTIFACT.zip" .
           cd ..
 
@@ -313,7 +320,7 @@ jobs:
   # ======================================================================
   release:
     name: Create Release
-    if: github.event_name == 'workflow_dispatch'
+    if: github.event_name == 'workflow_dispatch' || startsWith(github.ref, 'refs/tags/v')
     needs: build
     runs-on: ubuntu-latest
     steps:
@@ -330,6 +337,8 @@ jobs:
         run: |
           if [ -n "$INPUT_TAG" ]; then
             TAG="$INPUT_TAG"
+          elif [ "$GITHUB_EVENT_NAME" = "push" ] && [[ "$GITHUB_REF" == refs/tags/* ]]; then
+            TAG="$GITHUB_REF_NAME"
           else
             SHORT_SHA="$(echo "$GITHUB_SHA" | cut -c1-7)"
             TAG="ci-$(date +%Y%m%d)-${SHORT_SHA}"
@@ -344,7 +353,7 @@ jobs:
         uses: softprops/action-gh-release@v2
         with:
           tag_name: ${{ steps.meta.outputs.tag }}
-          name: "GLFW_Template ${{ steps.meta.outputs.tag }}"
+          name: "Island Roam ${{ steps.meta.outputs.tag }}"
           prerelease: ${{ inputs.prerelease }}
           draft: ${{ inputs.draft }}
           generate_release_notes: true
