@@ -180,6 +180,7 @@ bool GameMenu::Init() {
 
     white_.Upload(MakeWhitePixel());
     glass_.Upload(MakeGlassTexture());
+    liquidReady_ = liquid_.Init();
     if (!white_.valid() || !glass_.valid()) {
         std::fprintf(stderr, "[menu] procedural texture upload failed\n");
         return false;
@@ -431,6 +432,7 @@ void GameMenu::Rebuild(float width, float height, const MenuVisualState& state) 
         AddToggle(Left(), "抗锯齿 FXAA", state.fxaa, MenuAction::ToggleFxaa);
         AddCommand(Left(), std::string("着色风格：") + ShadingLabel(state.shading),
                    MenuAction::CycleShading, EntryTone::Primary);
+        AddToggle(Left(), "梦幻色彩", state.anime, MenuAction::ToggleAnime);
         AddSlider(Left(), "场景分辨率", state.renderScale, 0.5f, 1.0f,
                   MenuAction::SetRenderScale);
         AddCommand(Left(), std::string("场景：") + SceneLabel(state.scene),
@@ -775,6 +777,13 @@ bool GameMenu::HandleClick(gldx::win::Vec2d logicalPos,
 void GameMenu::DrawGlass(gldx::SpriteBatch& batch, const Rect& rect,
                          const glm::vec4& tint, float corner) const {
     if (rect.w <= 0.0f || rect.h <= 0.0f) return;
+    if (liquidReady_ && backdropId_ != 0) {
+        batch.End();
+        liquid_.Draw(backdropId_, rect.x, rect.y, rect.w, rect.h, corner,
+                     tint, backdropW_, backdropH_, gldx::win::App::Now());
+        batch.Begin(white_, backdropW_, backdropH_);
+        return;
+    }
     const float c = std::min({corner, rect.w * 0.5f, rect.h * 0.5f});
     const float xs[4] = {rect.x, rect.x + c, rect.x + rect.w - c, rect.x + rect.w};
     const float ys[4] = {rect.y, rect.y + c, rect.y + rect.h - c, rect.y + rect.h};
@@ -920,6 +929,9 @@ void GameMenu::Draw(gldx::RenderFrame& frame, const MenuVisualState& state) {
     if (!initialized_) return;
 
     const float s = scale_;
+    backdropW_ = frame.fbWidth;
+    backdropH_ = frame.fbHeight;
+    backdropId_ = frame.post ? frame.post->ldrColor().id() : white_.id();
     gldx::SpriteBatch& batch = sprites_;
     batch.Begin(white_, frame.fbWidth, frame.fbHeight);
     batch.Draw(white_, 0.0f, 0.0f, static_cast<float>(frame.fbWidth),

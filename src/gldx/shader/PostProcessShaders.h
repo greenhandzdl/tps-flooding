@@ -79,6 +79,16 @@ uniform sampler2D uScene;   // linear HDR (post-MSAA)
 uniform sampler2D uBloom;   // blurred bright pass, linear HDR
 uniform float     uBloomStrength;
 uniform float     uExposure;
+uniform float     uAnimeStrength;
+
+vec3 DreamGrade(vec3 color, float strength) {
+    float luma = dot(color, vec3(0.2126, 0.7152, 0.0722));
+    vec3 tint = mix(vec3(0.88, 0.96, 1.12), vec3(1.12, 0.92, 1.04),
+                    smoothstep(0.08, 0.85, luma));
+    vec3 lifted = color * tint + vec3(0.018, 0.008, 0.035);
+    vec3 saturated = mix(vec3(luma), lifted, 1.12);
+    return mix(color, saturated, clamp(strength, 0.0, 1.0));
+}
 
 vec3 ACESFilm(vec3 x) {
     const float a = 2.51, b = 0.03, c = 2.43, d = 0.59, e = 0.14;
@@ -89,6 +99,7 @@ void main() {
     vec3 color = texture(uScene, vUV).rgb;
     color += texture(uBloom, vUV).rgb * uBloomStrength;
     color *= uExposure;
+    color = DreamGrade(color, uAnimeStrength);
     color = ACESFilm(color);
     color = pow(color, vec3(1.0 / 2.2));
     FragColor = vec4(color, 1.0);

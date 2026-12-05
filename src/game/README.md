@@ -25,7 +25,7 @@
 
 ## 渲染
 
-`--pipeline forward`（默认）使用原前向路径，默认 1x MSAA + FXAA，场景渲染分辨率为 75%，HUD/菜单保持原生分辨率；`--pipeline hybrid` 使用单采样静态 G-buffer、deferred lighting 和可选 SSAO，角色、僵尸和水面继续 forward，默认 FXAA。Hybrid 不接受 MSAA>1。`--render-scale 0.5..1.0` 可覆盖分辨率，设置页可循环 100/85/75/60%。
+`--pipeline forward`（默认）使用原前向路径，默认 1x MSAA + FXAA，场景渲染分辨率为 70%，HUD/菜单保持原生分辨率；`--pipeline hybrid` 使用单采样静态 G-buffer、deferred lighting 和可选 SSAO，角色、僵尸和水面继续 forward，默认 FXAA。Hybrid 不接受 MSAA>1。`--render-scale 0.5..1.0` 可覆盖分辨率，设置页可循环 100/85/75/60%。
 
 无限地形使用 24m chunk 和 1/2/4m LOD，视距约 204m，12m 以上出现雪山；水面按玩家 chunk 更新。经验、生成间隔和怪物上限可在设置或 `--monster-cap`、`--spawn-interval`、`--spawn-radius` 调整。生命恢复速率、恢复上限、生成间隔和怪物上限为可编辑文本框，支持退格、Enter 应用和 Esc 取消，非法输入会忽略。
 
@@ -43,7 +43,7 @@
 
 系统播放器：macOS `afplay`、Linux `aplay`、Windows PowerShell `SoundPlayer`。支持 master/music/sfx 音量；不可用时仅禁用音频，不阻塞游戏。
 
-菜单与关键 HUD 使用中文 FreeType 字形。血量显示和调试信息可在设置页分别切换，快捷键为 H（总 HUD）、V（血量）、B（调试）。设置页采用固定视窗和滚动，支持鼠标滚轮与键盘导航自动跟随，后续增加选项不会压缩字体或挤出面板。HUD 与菜单底部不再显示操作小字。`GLDX_PROFILE=1` 可输出启动耗时和每 120 帧的 CPU 时间，便于性能回归。
+菜单与关键 HUD 使用中文 FreeType 字形。血量显示和调试信息可在设置页分别切换，快捷键为 H（总 HUD）、V（血量）、B（调试）。设置页采用固定视窗和滚动，支持鼠标滚轮与键盘导航自动跟随，后续增加选项不会压缩字体或挤出面板。设置页“梦幻色彩”可切换冷紫/桃色卡通调色，`--off anime` 与 `--anime-strength 0..1` 可覆盖。`src/game/ui/LiquidGlass.cpp` 直接采样场景 LDR，提供局部模糊、折射、Fresnel 和斜向高光，文字仍单独绘制。HUD 与菜单底部不再显示操作小字。`GLDX_PROFILE=1` 可输出启动耗时和每 120 帧的 CPU 时间，便于性能回归。
 
 ## 验证
 

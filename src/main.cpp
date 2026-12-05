@@ -32,13 +32,13 @@ import gldxcli;
 int main(int argc, char** argv) {
     const gldx::cli::Flags flags(
         argc, argv,
-        {"hud", "water", "bloom", "ssao", "fxaa", "menu", "shadows"},
+        {"hud", "water", "bloom", "ssao", "fxaa", "menu", "shadows", "anime"},
         {"model", "seed", "freeze-at", "snapshot", "snap-at", "yaw", "pitch",
          "distance", "pos-x", "pos-z", "action", "shading", "object",
          "bloom-strength", "bloom-threshold", "pipeline", "msaa",
          "regen-rate", "regen-cap", "regen-delay", "render-scale", "shadow-size",
          "monster-cap", "spawn-interval", "spawn-radius",
-         "scene", "weather"},
+         "scene", "weather", "anime-strength"},
         "IslandRoam");
     if (flags.wantsHelp()) {
         flags.printUsage();
@@ -51,6 +51,7 @@ int main(int argc, char** argv) {
         std::printf("  --render-scale 0.5..1.0 (scene only; HUD stays native)\n");
         std::printf("  --scene day|sunset|night --weather clear|rain|snow\n");
         std::printf("  --monster-cap N --spawn-interval seconds --spawn-radius meters\n");
+        std::printf("  --off anime / --anime-strength 0..1\n");
         return 0;
     }
 
@@ -92,6 +93,8 @@ int main(int argc, char** argv) {
     options.spawnRadius = flags.real("spawn-radius", options.spawnRadius, 8.0f, 40.0f);
     options.renderScale = flags.real("render-scale", options.renderScale, 0.5f, 1.0f);
     options.shadows = flags.on("shadows", true);
+    options.anime = flags.on("anime", true);
+    options.animeStrength = flags.real("anime-strength", options.animeStrength, 0.0f, 1.0f);
     if (const std::string scene = flags.string("scene", "day"); scene == "day") {
         options.scene = game::SceneTime::Day;
     } else if (scene == "sunset") {

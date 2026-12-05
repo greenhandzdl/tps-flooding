@@ -405,7 +405,7 @@ std::vector<gldx::PointLight> World::UpdateLamps(LampMode mode) {
         lamp.bulb->visible = visible;
         if (!visible) continue;
         lights.push_back({lamp.position, 18.0f,
-                          glm::vec3(1.0f, 0.55f, 0.20f),
+                          glm::vec3(1.0f, 0.42f, 0.24f),
                           mode == LampMode::Night ? 6.0f : 2.0f});
     }
     return lights;

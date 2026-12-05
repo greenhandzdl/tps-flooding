@@ -64,12 +64,14 @@ public:
     void SetBloomStrength(float s) noexcept { bloomStrength_ = s; }
     void SetBloomThreshold(float t) noexcept { bloomThreshold_ = t; }
     void SetBloomIterations(int n) noexcept { bloomIterations_ = n < 1 ? 1 : (n > 6 ? 6 : n); }
+    void SetAnimeStrength(float strength) noexcept { animeStrength_ = strength; }
 
     [[nodiscard]] bool   msaaEnabled() const noexcept { return msaaSamples_ > 1; }
     [[nodiscard]] int    samples() const noexcept { return msaaSamples_; }
     [[nodiscard]] int    width()  const noexcept { return width_; }
     [[nodiscard]] int    height() const noexcept { return height_; }
     [[nodiscard]] bool   valid()  const noexcept { return hdrColor_.valid(); }
+    [[nodiscard]] const RenderTexture& ldrColor() const noexcept { return ldrColor_; }
 
 private:
     void DrawFullscreen();   // binds the empty VAO + issues a 3-vertex triangle
@@ -97,6 +99,7 @@ private:
     int bloomIterations_ = 2;
 
     float exposure_ = 1.0f;
+    float animeStrength_ = 0.0f;
     float bloomStrength_ = 0.4f;
     float bloomThreshold_ = 1.0f;
     float bloomSoftKnee_ = 0.5f;

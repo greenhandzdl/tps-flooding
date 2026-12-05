@@ -72,6 +72,7 @@ inline constexpr std::string_view kGameTextManifest = R"MANIFEST(
 怪物
 生成间隔
 怪物上限
+梦幻色彩
 血量显示
 调试信息
 着色风格

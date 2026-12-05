@@ -351,10 +351,10 @@ void Window::FillFrameInfo(FrameInfo& out, double startedAt, double now) {
 }
 
 void Window::RunCreate() {
-    if (createdHook_ || !onCreate_ || !handle_) return;
+    if (createdHook_ || !handle_) return;
     createdHook_ = true;
     glfwMakeContextCurrent(handle_);
-    onCreate_(*this);
+    if (onCreate_) onCreate_(*this);
 }
 
 void Window::RunDestroy() {

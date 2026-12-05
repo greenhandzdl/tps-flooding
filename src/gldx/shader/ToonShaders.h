@@ -15,16 +15,16 @@ vec3 ToonSaturate(vec3 color, float saturation) {
     return max(mix(vec3(luma), color, saturation), vec3(0.0));
 }
 vec3 ToonTint(vec3 albedo, float ndl) {
-    vec3 cool = albedo * vec3(0.42, 0.62, 0.90);
-    vec3 warm = albedo * vec3(1.15, 1.02, 0.78);
+    vec3 cool = albedo * vec3(0.50, 0.48, 0.86);
+    vec3 warm = albedo * vec3(1.18, 0.90, 1.02);
     return mix(cool, warm, ToonRamp(ndl));
 }
 float ToonSpecular(vec3 N, vec3 H, float NoL) {
-    return smoothstep(0.68, 0.88, max(dot(N, H), 0.0)) * NoL * 0.14;
+    return smoothstep(0.68, 0.88, max(dot(N, H), 0.0)) * NoL * 0.18;
 }
 vec3 ToonCoolTint(vec3 albedo, float ndl) {
-    vec3 cool = albedo * vec3(0.30, 0.52, 0.86);
-    vec3 lit = albedo * vec3(0.72, 0.90, 1.10);
+    vec3 cool = albedo * vec3(0.34, 0.44, 0.84);
+    vec3 lit = albedo * vec3(0.80, 0.94, 1.16);
     return mix(cool, lit, ToonRamp(ndl));
 }
 )GLSL";

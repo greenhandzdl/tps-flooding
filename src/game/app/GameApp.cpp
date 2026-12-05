@@ -449,6 +449,7 @@ void GameApp::HandleMenuAction(MenuAction action) {
             break;
         }
         case MenuAction::ToggleFxaa: options_.fxaa = !options_.fxaa; break;
+        case MenuAction::ToggleAnime: options_.anime = !options_.anime; break;
         case MenuAction::ToggleVitals: input_.showVitals = !input_.showVitals; break;
         case MenuAction::ToggleDebug: input_.showDebug = !input_.showDebug; break;
         case MenuAction::MasterDown:
@@ -595,6 +596,7 @@ void GameApp::UpdateMenuState() {
     menuState_.bloom = options_.bloom;
     menuState_.ssao = options_.ssao;
     menuState_.fxaa = options_.fxaa;
+    menuState_.anime = options_.anime;
     menuState_.showVitals = input_.showVitals;
     menuState_.showDebug = input_.showDebug;
     menuState_.shading = ShadingIndex(globalShading_);
@@ -753,28 +755,28 @@ void GameApp::UpdateEnvironment() {
     switch (scene_) {
         case SceneTime::Day:
             lightSetup_.sun.direction = glm::normalize(glm::vec3(0.42f, -1.0f, 0.28f));
-            lightSetup_.sun.color = glm::vec3(1.0f, 0.91f, 0.76f);
+            lightSetup_.sun.color = glm::vec3(1.0f, 0.84f, 0.78f);
             lightSetup_.sun.intensity = 3.1f;
-            lightSetup_.ambient = glm::vec3(0.18f, 0.22f, 0.28f);
-            lightSetup_.fogColor = glm::vec3(0.34f, 0.48f, 0.62f);
+            lightSetup_.ambient = glm::vec3(0.20f, 0.20f, 0.32f);
+            lightSetup_.fogColor = glm::vec3(0.44f, 0.48f, 0.70f);
             lightSetup_.fogStart = 48.0f;
             lightSetup_.fogEnd = 118.0f;
             break;
         case SceneTime::Sunset:
             lightSetup_.sun.direction = glm::normalize(glm::vec3(0.72f, -0.48f, 0.24f));
-            lightSetup_.sun.color = glm::vec3(1.0f, 0.52f, 0.30f);
+            lightSetup_.sun.color = glm::vec3(1.0f, 0.48f, 0.38f);
             lightSetup_.sun.intensity = 1.8f;
             lightSetup_.ambient = glm::vec3(0.16f, 0.16f, 0.22f);
-            lightSetup_.fogColor = glm::vec3(0.35f, 0.30f, 0.34f);
+            lightSetup_.fogColor = glm::vec3(0.46f, 0.30f, 0.52f);
             lightSetup_.fogStart = 34.0f;
             lightSetup_.fogEnd = 104.0f;
             break;
         case SceneTime::Night:
             lightSetup_.sun.direction = glm::normalize(glm::vec3(-0.25f, -0.85f, 0.15f));
-            lightSetup_.sun.color = glm::vec3(0.32f, 0.46f, 0.82f);
+            lightSetup_.sun.color = glm::vec3(0.38f, 0.52f, 0.95f);
             lightSetup_.sun.intensity = 0.55f;
-            lightSetup_.ambient = glm::vec3(0.035f, 0.05f, 0.11f);
-            lightSetup_.fogColor = glm::vec3(0.035f, 0.06f, 0.13f);
+            lightSetup_.ambient = glm::vec3(0.05f, 0.07f, 0.18f);
+            lightSetup_.fogColor = glm::vec3(0.05f, 0.07f, 0.18f);
             lightSetup_.fogStart = 24.0f;
             lightSetup_.fogEnd = 92.0f;
             break;
@@ -880,6 +882,7 @@ void GameApp::OnFrame(gldx::win::FrameInfo& info) {
     frame.bloomStrength = options_.bloomStrength;
     frame.bloomThreshold = options_.bloomThreshold;
     frame.bloomIterations = 1;
+    post_.SetAnimeStrength(options_.anime ? options_.animeStrength : 0.0f);
     frame.fbWidth = info.fbWidth;
     frame.fbHeight = info.fbHeight;
     frame.renderWidth = std::max(1, static_cast<int>(info.fbWidth * options_.renderScale));
@@ -942,8 +945,8 @@ void GameApp::OnFrame(gldx::win::FrameInfo& info) {
         cpuMs += std::chrono::duration<double, std::milli>(
             std::chrono::steady_clock::now() - profileStart).count();
         if (++frames == 120) {
-            std::fprintf(stderr, "[profile] frame cpu %.2f ms | smoothed fps %.1f | screen %d\n",
-                         cpuMs / frames, info.smoothedFps, static_cast<int>(menu_.screen()));
+            std::fprintf(stderr, "[profile] frame cpu %.2f ms | wall dt %.2f ms | smoothed fps %.1f | screen %d\n",
+                         cpuMs / frames, info.dt * 1000.0, info.smoothedFps, static_cast<int>(menu_.screen()));
             frames = 0;
             cpuMs = 0.0;
         }

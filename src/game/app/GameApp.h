@@ -39,12 +39,14 @@ struct GameOptions {
     int shadowResolution = 1024;
     RenderPipeline pipeline = RenderPipeline::Forward;
     int msaaSamples = 1; // smooth default; forward also supports 2x/4x
-    float renderScale = 0.75f;
+    float renderScale = 0.70f;
     SceneTime scene = SceneTime::Day;
     WeatherType weather = WeatherType::Clear;
     bool ssao = true;
     bool fxaa = true;
     bool bloom = true;
+    bool anime = true;
+    float animeStrength = 0.35f;
     float bloomStrength = 0.25f;
     float bloomThreshold = 1.0f;
     float regenRate = 3.0f;

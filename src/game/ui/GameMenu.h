@@ -3,6 +3,7 @@
 #include <glm/glm.hpp>
 
 #include "game/app/KeyBindings.h"
+#include "game/ui/LiquidGlass.h"
 
 namespace game {
 
@@ -20,6 +21,7 @@ enum class MenuAction {
     ToggleBloom,
     ToggleSSAO,
     ToggleFxaa,
+    ToggleAnime,
     CycleShading,
     CycleRenderScale,
     CycleScene,
@@ -56,10 +58,11 @@ struct MenuVisualState {
     bool bloom = true;
     bool ssao = true;
     bool fxaa = true;
+    bool anime = true;
     bool showVitals = true;
     bool showDebug = true;
     int shading = 0;
-    float renderScale = 0.75f;
+    float renderScale = 0.70f;
     int scene = 0;
     int weather = 0;
     float master = 1.0f;
@@ -200,6 +203,10 @@ private:
     gldx::Font font_;
     gldx::Texture2D glass_;
     gldx::Texture2D white_;
+    LiquidGlassRenderer liquid_;
+    bool liquidReady_ = false;
+    GLuint backdropId_ = 0;
+    int backdropW_ = 0, backdropH_ = 0;
 };
 
 } // namespace game

@@ -109,8 +109,8 @@ void main() {
     // from the same height field used by the terrain and character collision.
     vec3 absorption = vec3(0.34, 0.075, 0.035);
     vec3 transmittance = exp(-absorption * depth / max(NoV, 0.15));
-    vec3 shallowColor = vec3(0.015, 0.26, 0.30);
-    vec3 deepColor = vec3(0.004, 0.055, 0.10);
+    vec3 shallowColor = vec3(0.020, 0.38, 0.42);
+    vec3 deepColor = vec3(0.012, 0.080, 0.20);
     vec3 body = mix(shallowColor, deepColor, clamp(depth / 7.0, 0.0, 1.0));
     vec3 refracted = body * (vec3(0.55) + 0.45 * transmittance);
 
