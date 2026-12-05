@@ -28,6 +28,10 @@ enum class MenuAction {
     SetMusicVolume,
     SetSfxVolume,
     SetRenderScale,
+    SetRegenRateText,
+    SetRegenCapText,
+    SetSpawnIntervalText,
+    SetMonsterCapText,
     ToggleVitals,
     ToggleDebug,
     MasterDown,
@@ -42,6 +46,10 @@ enum class MenuAction {
     RegenRateUp,
     RegenCapDown,
     RegenCapUp,
+    SpawnIntervalDown,
+    SpawnIntervalUp,
+    MonsterCapDown,
+    MonsterCapUp,
 };
 
 struct MenuVisualState {
@@ -63,6 +71,10 @@ struct MenuVisualState {
     float regenDelay = 4.0f;
     int kills = 0;
     int totalEnemies = 0;
+    int experience = 0;
+    int aliveEnemies = 0;
+    int monsterCap = 12;
+    float spawnInterval = 4.0f;
     int health = 100;
     double elapsed = 0.0;
 };
@@ -77,8 +89,11 @@ public:
     void SetActionCallback(std::function<void(MenuAction)> callback);
     void SetValueActionCallback(std::function<void(MenuAction, float)> callback);
     void EndSliderDrag() noexcept { sliderDrag_ = -1; }
+    [[nodiscard]] bool editingText() const noexcept { return editingIndex_ >= 0; }
+    bool HandleChar(unsigned int codepoint);
     void SetBindings(KeyBindings& bindings) noexcept { bindings_ = &bindings; }
     void CycleBindingKey(int direction);
+    void ScrollSettings(int direction);
     [[nodiscard]] bool waitingForKey() const noexcept { return capture_.has_value(); }
 
     // Press/Repeat navigate; Enter activates on Press. Escape is deliberately
@@ -99,7 +114,7 @@ private:
         float h = 0.0f;
     };
 
-    enum class EntryKind { Command, Toggle, Stepper, Slider };
+    enum class EntryKind { Command, Toggle, Stepper, Slider, TextInput };
     enum class EntryTone { Normal, Primary, Danger };
 
     struct Entry {
@@ -117,6 +132,9 @@ private:
         float minValue = 0.0f;
         float maxValue = 1.0f;
         float stepValue = 0.01f;
+        bool integerInput = false;
+        bool editing = false;
+        bool visible = true;
         BindAction binding = BindAction::Count;
     };
 
@@ -132,6 +150,12 @@ private:
                    float minValue, float maxValue, MenuAction action);
     void UpdateSliderFromCursor(gldx::win::Vec2d logicalPos,
                                 gldx::win::Vec2d logicalSize, int fbw, int fbh);
+    void AddTextInput(const Rect& row, std::string caption, float value,
+                      float minValue, float maxValue, bool integer,
+                      MenuAction action);
+    void CommitTextEdit();
+    void EnsureSelectionVisible();
+    void DrawSettingsScrollbar(gldx::SpriteBatch& batch) const;
     void MoveSelection(int dx, int dy);
     void Emit(MenuAction action, float value = 0.0f);
 
@@ -152,6 +176,11 @@ private:
     std::function<void(MenuAction)> callback_;
     std::function<void(MenuAction, float)> valueCallback_;
     int sliderDrag_ = -1;
+    int editingIndex_ = -1;
+    std::string editText_;
+    float settingsScroll_ = 0.0f;
+    float settingsMaxScroll_ = 0.0f;
+    float settingsViewportHeight_ = 0.0f;
     std::vector<Entry> entries_;
     std::size_t selected_ = 0;
     int hovered_ = -1;

@@ -112,11 +112,39 @@ gldx::MeshData MakeCylinder(float bottomRadius, float topRadius, float height, i
     return data;
 }
 
+int ChunkIndex(float value) {
+    return static_cast<int>(std::floor((value + Terrain::kChunkSize * 0.5f)
+                                       / Terrain::kChunkSize));
+}
+
+float DistanceToChunk(glm::vec2 focus, int cx, int cz) {
+    const glm::vec2 center(cx * Terrain::kChunkSize, cz * Terrain::kChunkSize);
+    const glm::vec2 minimum = center - glm::vec2(Terrain::kChunkSize * 0.5f);
+    const glm::vec2 maximum = center + glm::vec2(Terrain::kChunkSize * 0.5f);
+    const glm::vec2 nearest(std::clamp(focus.x, minimum.x, maximum.x),
+                            std::clamp(focus.y, minimum.y, maximum.y));
+    return glm::distance(focus, nearest);
+}
+
+std::uint32_t Mix32(std::uint32_t value) {
+    value ^= value >> 16;
+    value *= 0x7feb352du;
+    value ^= value >> 15;
+    value *= 0x846ca68bu;
+    return value ^ (value >> 16);
+}
+
+std::uint32_t ChunkSeed(std::uint32_t seed, int cx, int cz, std::uint32_t salt) {
+    return Mix32(seed ^ salt ^ Mix32(static_cast<std::uint32_t>(cx) * 0x9e3779b9u)
+                 ^ Mix32(static_cast<std::uint32_t>(cz) * 0x85ebca6bu));
+}
+
 } // namespace
 
 bool World::Build(std::uint32_t seed, const gldx::Texture2D& placeholder) {
+    seed_ = seed;
+    streamingReady_ = false;
     terrain_.Generate(seed);
-    terrainMesh_.Upload(terrain_.MakeMesh());
     terrainAlbedo_.Upload(terrain_.MakeAlbedoDesc());
     terrainMaterial_.baseColor = glm::vec4(1.0f);
     terrainMaterial_.roughness = 0.92f;
@@ -126,7 +154,7 @@ bool World::Build(std::uint32_t seed, const gldx::Texture2D& placeholder) {
 
     terrainNode_ = &scene_.CreateRoot();
     terrainNode_->SetRenderable(&terrainMesh_, &terrainMaterial_);
-    terrainNode_->SetLocalBounds(glm::vec3(0.0f, 1.0f, 0.0f), 105.0f);
+    terrainNode_->SetLocalBounds(glm::vec3(0.0f, 20.0f, 0.0f), 310.0f);
     terrainNode_->castsShadow = false;
 
     auto compile = [&](int index, const std::string& fragment, const char* label) {
@@ -145,64 +173,136 @@ bool World::Build(std::uint32_t seed, const gldx::Texture2D& placeholder) {
         || !compile(1, shaders::kInstanceGoochFragment, "Gooch")
         || !compile(2, shaders::kInstanceBlinnPhongFragment, "Blinn-Phong")) return false;
 
-    BuildVegetation(seed);
+    // Build still creates the opening area synchronously on the render thread.
+    SetFocus(glm::vec2(0.0f));
     BuildTargets();
     BuildLamps();
     ApplyShading();
     scene_.Update();
-    std::fprintf(stderr, "[game] terrain: %d x %d cells, height %.2f .. %.2f m; %zu trees, %zu rocks\n",
-                 Terrain::kCells, Terrain::kCells, terrain_.MinHeight(), terrain_.MaxHeight(),
-                 treeCount_, rockCount_);
+    std::fprintf(stderr,
+                 "[game] infinite terrain: chunk=%.0fm LOD=1/2/4m ranges=%.0f/%.0f/%.0fm snow=%.0fm\n",
+                 Terrain::kChunkSize, Terrain::kNearRadius, Terrain::kMidRadius,
+                 Terrain::kViewRadius, Terrain::kSnowLevel);
     return true;
 }
 
-void World::BuildVegetation(std::uint32_t seed) {
-    std::mt19937 rng(seed ^ 0x9e3779b9u);
-    std::uniform_real_distribution<float> position(-Terrain::kHalfSize + 4.0f,
-                                                    Terrain::kHalfSize - 4.0f);
-    std::uniform_real_distribution<float> unit(0.0f, 1.0f);
+void World::SetFocus(glm::vec2 focus) {
+    if (!std::isfinite(focus.x) || !std::isfinite(focus.y)) return;
+    focus_ = focus;
+    const glm::ivec2 nextChunk(ChunkIndex(focus.x), ChunkIndex(focus.y));
+    if (streamingReady_ && nextChunk == focusChunk_) return;
+    focusChunk_ = nextChunk;
+    streamingReady_ = true;
+    RebuildStreaming();
+}
 
+void World::RebuildStreaming() {
+    gldx::RenderContext::AssertRenderThread("World::RebuildStreaming");
+    gldx::MeshData mesh = terrain_.MakeMesh(focus_);
+    if (terrainMesh_.valid()) terrainMesh_.Update(std::move(mesh));
+    else terrainMesh_.Upload(std::move(mesh));
+    if (terrainNode_) {
+        terrainNode_->SetLocalBounds(glm::vec3(focus_.x, 20.0f, focus_.y), 310.0f);
+    }
+    BuildVegetation(focus_);
+    scene_.Update();
+    std::fprintf(stderr,
+                 "[game] stream chunk=(%d,%d) focus=(%.1f,%.1f) vertices=%zu height=%.2f..%.2f trees=%zu rocks=%zu\n",
+                 focusChunk_.x, focusChunk_.y, focus_.x, focus_.y, terrain_.VertexCount(),
+                 terrain_.MinHeight(), terrain_.MaxHeight(), treeCount_, rockCount_);
+}
+
+void World::BuildVegetation(glm::vec2 focus) {
+    // Only stream-owned obstacles are cleared. Targets and other authored
+    // objects are appended again below, so collision always mirrors visibility.
+    obstacles_.clear();
     std::vector<gldx::Instance> treeInstances;
-    for (int attempt = 0; attempt < 1800 && treeInstances.size() < 90; ++attempt) {
-        const float x = position(rng);
-        const float z = position(rng);
-        const float h = terrain_.HeightAt(x, z);
-        if (h < Terrain::kWaterLevel + 0.55f || terrain_.NormalAt(x, z).y < 0.82f) continue;
-        if (x * x + z * z < 64.0f) continue;
-        // Keep the spawn, camera and opening line of sight clear.
-        if (std::abs(x) < 7.0f && z > -6.0f && z < 20.0f) continue;
-        const float scale = 0.75f + unit(rng) * 0.70f;
-        treeInstances.push_back({TRS(glm::vec3(x, h - 0.03f, z), unit(rng) * 6.2831853f, scale),
-                                 glm::vec4(0.82f + unit(rng) * 0.22f, 0.88f + unit(rng) * 0.12f,
-                                           0.82f + unit(rng) * 0.18f, 1.0f)});
-        obstacles_.push_back({glm::vec2(x, z), 0.40f * scale});
-    }
-    treeCount_ = treeInstances.size();
-    trees_.Create(MakeTreeGeometry(), std::move(treeInstances));
-
     std::vector<gldx::Instance> rockInstances;
-    for (int attempt = 0; attempt < 900 && rockInstances.size() < 32; ++attempt) {
-        const float x = position(rng);
-        const float z = position(rng);
-        const float h = terrain_.HeightAt(x, z);
-        if (h < Terrain::kWaterLevel - 0.5f || x * x + z * z < 49.0f) continue;
-        if (std::abs(x) < 7.0f && z > -6.0f && z < 20.0f) continue;
-        const float scale = 0.45f + unit(rng) * 0.75f;
-        const float yaw = unit(rng) * 6.2831853f;
-        rockInstances.push_back({TRS(glm::vec3(x, h + 0.12f * scale, z), yaw, scale),
-                                 glm::vec4(0.82f + unit(rng) * 0.25f, 0.84f + unit(rng) * 0.20f,
-                                           0.86f + unit(rng) * 0.18f, 1.0f)});
-        Obstacle rock;
-        rock.center = glm::vec2(x, z);
-        rock.radius = 0.52f * scale; // smaller side shell than the old 0.72*scale
-        rock.kind = ObstacleKind::Rock;
-        rock.yaw = yaw;
-        rock.scale = scale;
-        rock.centerHeight = h + 0.12f * scale;
-        obstacles_.push_back(rock);
+    std::uniform_real_distribution<float> unit(0.0f, 1.0f);
+    const int reach = static_cast<int>(std::ceil(Terrain::kViewRadius / Terrain::kChunkSize)) + 1;
+
+    for (int cz = focusChunk_.y - reach; cz <= focusChunk_.y + reach; ++cz) {
+        for (int cx = focusChunk_.x - reach; cx <= focusChunk_.x + reach; ++cx) {
+            const float distance = DistanceToChunk(focus, cx, cz);
+            if (distance > Terrain::kViewRadius) continue;
+            const glm::vec2 minimum(cx * Terrain::kChunkSize - Terrain::kChunkSize * 0.5f + 1.0f,
+                                    cz * Terrain::kChunkSize - Terrain::kChunkSize * 0.5f + 1.0f);
+
+            // Trees are a near/mid detail. Each chunk has its own random stream,
+            // so revisiting it reproduces exactly the same visible instances.
+            if (distance <= 128.0f) {
+                std::mt19937 rng(ChunkSeed(seed_, cx, cz, 0x74726565u));
+                const int maxTrees = distance <= Terrain::kNearRadius ? 3
+                    : (distance <= Terrain::kMidRadius ? 2 : 1);
+                const int attempts = distance <= Terrain::kNearRadius ? 20 : 12;
+                int made = 0;
+                for (int attempt = 0; attempt < attempts && made < maxTrees; ++attempt) {
+                    const float x = minimum.x + unit(rng) * (Terrain::kChunkSize - 2.0f);
+                    const float z = minimum.y + unit(rng) * (Terrain::kChunkSize - 2.0f);
+                    const float h = terrain_.HeightAt(x, z);
+                    if (h < Terrain::kWaterLevel + 0.60f || h > Terrain::kSnowLevel - 0.5f
+                        || terrain_.NormalAt(x, z).y < 0.80f) continue;
+                    if (x * x + z * z < 64.0f) continue;
+                    if (std::abs(x) < 7.0f && z > -6.0f && z < 20.0f) continue;
+                    const float scale = 0.70f + unit(rng) * 0.70f;
+                    treeInstances.push_back({TRS(glm::vec3(x, h - 0.03f, z),
+                                                 unit(rng) * 6.2831853f, scale),
+                        glm::vec4(0.82f + unit(rng) * 0.22f, 0.88f + unit(rng) * 0.12f,
+                                  0.82f + unit(rng) * 0.18f, 1.0f)});
+                    obstacles_.push_back({glm::vec2(x, z), 0.40f * scale});
+                    ++made;
+                }
+            }
+
+            // Rocks reach somewhat farther, but use the same visible list for
+            // GroundHeightAt and ResolveMovement; no invisible collision field.
+            if (distance <= 160.0f) {
+                std::mt19937 rng(ChunkSeed(seed_, cx, cz, 0x726f636bu));
+                const int attempts = distance <= Terrain::kMidRadius ? 8 : 4;
+                for (int attempt = 0; attempt < attempts; ++attempt) {
+                    const float x = minimum.x + unit(rng) * (Terrain::kChunkSize - 2.0f);
+                    const float z = minimum.y + unit(rng) * (Terrain::kChunkSize - 2.0f);
+                    const float h = terrain_.HeightAt(x, z);
+                    if (h < Terrain::kWaterLevel - 0.5f || terrain_.NormalAt(x, z).y < 0.58f) continue;
+                    if (x * x + z * z < 49.0f) continue;
+                    if (std::abs(x) < 7.0f && z > -6.0f && z < 20.0f) continue;
+                    const float scale = 0.45f + unit(rng) * 0.75f;
+                    const float yaw = unit(rng) * 6.2831853f;
+                    rockInstances.push_back({TRS(glm::vec3(x, h + 0.12f * scale, z), yaw, scale),
+                        glm::vec4(0.82f + unit(rng) * 0.25f, 0.84f + unit(rng) * 0.20f,
+                                  0.86f + unit(rng) * 0.18f, 1.0f)});
+                    Obstacle rock;
+                    rock.center = glm::vec2(x, z);
+                    rock.radius = 0.52f * scale;
+                    rock.kind = ObstacleKind::Rock;
+                    rock.yaw = yaw;
+                    rock.scale = scale;
+                    rock.centerHeight = h + 0.12f * scale;
+                    obstacles_.push_back(rock);
+                    break; // at most one deterministic rock per chunk
+                }
+            }
+        }
     }
+
+    treeCount_ = treeInstances.size();
     rockCount_ = rockInstances.size();
-    rocks_.Create(MakeRockGeometry(), std::move(rockInstances));
+    obstacles_.insert(obstacles_.end(), fixedObstacles_.begin(), fixedObstacles_.end());
+
+    auto upload = [](gldx::InstancedMesh& mesh, gldx::MeshData geometry,
+                     std::vector<gldx::Instance> instances) {
+        // InstancedMesh intentionally ignores an empty SetInstances call. A
+        // degenerate hidden instance clears an old chunk without leaving ghosts.
+        if (instances.empty()) {
+            instances.push_back({TRS(glm::vec3(0.0f, -10000.0f, 0.0f), 0.0f, 0.0f),
+                                 glm::vec4(0.0f)});
+        }
+        if (mesh.valid()) mesh.SetInstances(std::move(instances));
+        else mesh.Create(std::move(geometry), std::move(instances));
+    };
+    upload(trees_, MakeTreeGeometry(), std::move(treeInstances));
+    upload(rocks_, MakeRockGeometry(), std::move(rockInstances));
+
     if (std::getenv("GLDX_ROCK_REPORT")) {
         int index = 0;
         for (const auto& rock : obstacles_) {
@@ -233,6 +333,7 @@ void World::BuildTargets() {
         target.node->SetLocalBounds(glm::vec3(0.0f), 0.48f);
         target.node->local().translation = target.position;
         target.node->local().scale = glm::vec3(0.46f);
+        fixedObstacles_.push_back({place, 0.52f});
         obstacles_.push_back({place, 0.52f});
         targets_.push_back(std::move(target));
     }
@@ -386,8 +487,7 @@ float World::GroundHeightAt(float x, float z, float feetY) const noexcept {
 }
 
 glm::vec3 World::FindSafeSpawn(glm::vec2 preferred, float radius) const {
-    const glm::vec2 clamped(std::clamp(preferred.x, -60.0f, 60.0f),
-                            std::clamp(preferred.y, -60.0f, 60.0f));
+    const glm::vec2 clamped = preferred;
     constexpr float kTau = 6.28318530718f;
     for (int ring = 0; ring <= 24; ++ring) {
         const int steps = ring == 0 ? 1 : 32;
@@ -412,14 +512,6 @@ MoveResult World::ResolveMovement(glm::vec2 current, glm::vec2 delta, float radi
                                   float feetY, bool grounded) const {
     MoveResult result;
     glm::vec2 desired = current + delta;
-    const float limit = Terrain::kHalfSize - 2.0f;
-    const glm::vec2 unclamped = desired;
-    desired.x = std::clamp(desired.x, -limit, limit);
-    desired.y = std::clamp(desired.y, -limit, limit);
-    if (desired != unclamped) {
-        result.collided = true;
-        result.normal = glm::normalize(unclamped - desired + glm::vec2(1e-5f));
-    }
 
     for (int iteration = 0; iteration < 2; ++iteration) {
         for (const auto& obstacle : obstacles_) {

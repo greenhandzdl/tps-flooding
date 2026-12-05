@@ -98,6 +98,16 @@ std::string Percent(float value) {
     return text;
 }
 
+std::string FormatInput(float value, bool integer) {
+    if (integer) return std::to_string(static_cast<int>(std::lround(value)));
+    char text[32];
+    std::snprintf(text, sizeof(text), "%.2f", value);
+    std::string result(text);
+    while (!result.empty() && result.back() == '0') result.pop_back();
+    if (!result.empty() && result.back() == '.') result.pop_back();
+    return result;
+}
+
 std::string ResolutionLabel(float scale) {
     return std::to_string(static_cast<int>(scale * 100.0f + 0.5f)) + "%";
 }
@@ -129,6 +139,12 @@ const char* ShadingLabel(int mode) {
 std::string RegenRate(float value) {
     char text[40];
     std::snprintf(text, sizeof(text), "%.1f HP/s", Finite(value, 3.0f));
+    return text;
+}
+
+std::string SpawnInterval(float value) {
+    char text[32];
+    std::snprintf(text, sizeof(text), "%.1f 秒", value);
     return text;
 }
 
@@ -183,8 +199,43 @@ void GameMenu::SetScreen(Screen screen) {
     selected_ = 0;
     hovered_ = -1;
     capture_.reset();
+    settingsScroll_ = 0.0f;
+    editingIndex_ = -1;
+    editText_.clear();
     sliderDrag_ = -1;
     entries_.clear();
+}
+
+void GameMenu::ScrollSettings(int direction) {
+    if (screen_ != Screen::Settings) return;
+    if (editingText()) CommitTextEdit();
+    settingsScroll_ = std::clamp(settingsScroll_ + direction * 52.0f,
+                                 0.0f, settingsMaxScroll_);
+}
+
+void GameMenu::EnsureSelectionVisible() {
+    if (screen_ != Screen::Settings || selected_ >= entries_.size()) return;
+    const Rect& r = entries_[selected_].rect;
+    const float top = panel_.y + 24.0f * scale_;
+    const float bottom = top + settingsViewportHeight_;
+    if (r.y < top) settingsScroll_ -= top - r.y;
+    else if (r.y + r.h > bottom) settingsScroll_ += r.y + r.h - bottom;
+    settingsScroll_ = std::clamp(settingsScroll_, 0.0f, settingsMaxScroll_);
+}
+
+void GameMenu::DrawSettingsScrollbar(gldx::SpriteBatch& batch) const {
+    if (screen_ != Screen::Settings || settingsMaxScroll_ <= 0.0f) return;
+    const float s = scale_;
+    const float x = panel_.x + panel_.w - 12.0f * s;
+    const float y = panel_.y + 24.0f * s;
+    const float h = settingsViewportHeight_;
+    const float thumbHeight = std::max(36.0f * s,
+        h * h / (h + settingsMaxScroll_));
+    const float thumbY = y + (h - thumbHeight) * (settingsScroll_ / settingsMaxScroll_);
+    batch.Draw(white_, x, y, 4.0f * s, h,
+               glm::vec4(0.22f, 0.35f, 0.52f, 0.58f));
+    batch.Draw(white_, x - 2.0f * s, thumbY, 8.0f * s, thumbHeight,
+               glm::vec4(0.50f, 0.82f, 1.0f, 0.88f));
 }
 
 void GameMenu::CycleBindingKey(int direction) {
@@ -279,6 +330,25 @@ void GameMenu::AddSlider(const Rect& row, std::string caption, float value,
     entries_.push_back(std::move(entry));
 }
 
+void GameMenu::AddTextInput(const Rect& row, std::string caption, float value,
+                            float minValue, float maxValue, bool integer,
+                            MenuAction action) {
+    Entry entry;
+    entry.rect = row;
+    entry.kind = EntryKind::TextInput;
+    entry.action = action;
+    entry.caption = std::move(caption);
+    entry.number = value;
+    entry.minValue = minValue;
+    entry.maxValue = maxValue;
+    entry.integerInput = integer;
+    entry.value = FormatInput(value, integer);
+    entry.captionX = row.x + 20.0f * scale_;
+    entry.valueX = row.x + row.w - 20.0f * scale_;
+    entry.showMeta = true;
+    entries_.push_back(std::move(entry));
+}
+
 void GameMenu::Rebuild(float width, float height, const MenuVisualState& state) {
     layoutWidth_ = width;
     layoutHeight_ = height;
@@ -330,67 +400,67 @@ void GameMenu::Rebuild(float width, float height, const MenuVisualState& state) 
     if (screen_ == Screen::Settings) {
         title_ = "游戏设置";
         subtitle_ = "画面 / 音频 / 操作";
-        constexpr int rows = 17;
-        const float pad = (rows > 14 ? 16.0f : (rows > 12 ? 18.0f : 20.0f)) * s;
-        const float rowHeight = (rows > 14 ? 28.0f : (rows > 12 ? 34.0f : 38.0f)) * s;
-        const float rowGap = (rows > 14 ? 4.0f : (rows > 12 ? 5.0f : 6.0f)) * s;
-        panel_.w = std::min(720.0f * s, width - 24.0f * s);
-        panel_.h = pad * 2.0f + rows * rowHeight + (rows - 1) * rowGap;
+        // Two columns keep every label readable without shrinking 26px text
+        // into a 28px row. Nine rows also leave room for the title at 720p.
+        constexpr int visibleRows = 6;
+        constexpr int contentRows = 10;
+        const float pad = 24.0f * s;
+        const float rowHeight = 44.0f * s;
+        const float rowGap = 8.0f * s;
+        const float columnGap = 24.0f * s;
+        panel_.w = std::min(1120.0f * s, width - 24.0f * s);
+        settingsViewportHeight_ = visibleRows * rowHeight + (visibleRows - 1) * rowGap;
+        const float contentHeight = contentRows * rowHeight + (contentRows - 1) * rowGap;
+        settingsMaxScroll_ = std::max(0.0f, contentHeight - settingsViewportHeight_);
+        settingsScroll_ = std::clamp(settingsScroll_, 0.0f, settingsMaxScroll_);
+        panel_.h = pad * 2.0f + settingsViewportHeight_;
         panel_.x = (width - panel_.w) * 0.5f;
         panel_.y = (height - panel_.h) * 0.5f + 22.0f * s;
+        const float columnWidth = (panel_.w - pad * 2.0f - columnGap) * 0.5f;
+        const auto RowAt = [&](int column, int index) {
+            return Rect{panel_.x + pad + column * (columnWidth + columnGap),
+                        panel_.y + pad + index * (rowHeight + rowGap) - settingsScroll_,
+                        columnWidth, rowHeight};
+        };
+        int left = 0, right = 0;
+        const auto Left = [&] { return RowAt(0, left++); };
+        const auto Right = [&] { return RowAt(1, right++); };
 
-        const Rect first{panel_.x + pad, panel_.y + pad,
-                         panel_.w - pad * 2.0f, rowHeight};
-        AddToggle(first, "泛光 Bloom", state.bloom, MenuAction::ToggleBloom);
-        Rect row = first;
-        row.y += rowHeight + rowGap;
-        AddToggle(row, "环境光遮蔽 SSAO", state.ssao, MenuAction::ToggleSSAO);
-        row.y += rowHeight + rowGap;
-        AddToggle(row, "抗锯齿 FXAA", state.fxaa, MenuAction::ToggleFxaa);
-        row.y += rowHeight + rowGap;
-        AddCommand(row, std::string("着色风格：") + ShadingLabel(state.shading),
+        AddToggle(Left(), "泛光 Bloom", state.bloom, MenuAction::ToggleBloom);
+        AddToggle(Left(), "环境光遮蔽 SSAO", state.ssao, MenuAction::ToggleSSAO);
+        AddToggle(Left(), "抗锯齿 FXAA", state.fxaa, MenuAction::ToggleFxaa);
+        AddCommand(Left(), std::string("着色风格：") + ShadingLabel(state.shading),
                    MenuAction::CycleShading, EntryTone::Primary);
-        row.y += rowHeight + rowGap;
-        AddSlider(row, "场景分辨率", state.renderScale, 0.5f, 1.0f,
+        AddSlider(Left(), "场景分辨率", state.renderScale, 0.5f, 1.0f,
                   MenuAction::SetRenderScale);
-        row.y += rowHeight + rowGap;
-        AddCommand(row, std::string("场景：") + SceneLabel(state.scene),
+        AddCommand(Left(), std::string("场景：") + SceneLabel(state.scene),
                    MenuAction::CycleScene);
-        row.y += rowHeight + rowGap;
-        AddCommand(row, std::string("天气：") + WeatherLabel(state.weather),
+        AddCommand(Left(), std::string("天气：") + WeatherLabel(state.weather),
                    MenuAction::CycleWeather);
-        row.y += rowHeight + rowGap;
-        AddCommand(row, "键位绑定", MenuAction::OpenBindings, EntryTone::Primary);
-        row.y += rowHeight + rowGap;
-        AddToggle(row, "血量显示", state.showVitals, MenuAction::ToggleVitals);
-        row.y += rowHeight + rowGap;
-        AddToggle(row, "调试信息", state.showDebug, MenuAction::ToggleDebug);
-        row.y += rowHeight + rowGap;
+        AddCommand(Left(), "键位绑定", MenuAction::OpenBindings, EntryTone::Primary);
+        AddToggle(Left(), "血量显示", state.showVitals, MenuAction::ToggleVitals);
 
+        AddToggle(Right(), "调试信息", state.showDebug, MenuAction::ToggleDebug);
+        AddSlider(Right(), "总音量", state.master, 0.0f, 1.0f,
+                  MenuAction::SetMasterVolume);
+        AddSlider(Right(), "音乐音量", state.music, 0.0f, 1.0f,
+                  MenuAction::SetMusicVolume);
+        AddSlider(Right(), "音效音量", state.sfx, 0.0f, 1.0f,
+                  MenuAction::SetSfxVolume);
         const float buttonWidth = 52.0f * s;
         const float buttonGap = 12.0f * s;
-        AddSlider(row, "总音量", state.master, 0.0f, 1.0f,
-                  MenuAction::SetMasterVolume);
-        row.y += rowHeight + rowGap;
-        AddSlider(row, "音乐音量", state.music, 0.0f, 1.0f,
-                  MenuAction::SetMusicVolume);
-        row.y += rowHeight + rowGap;
-        AddSlider(row, "音效音量", state.sfx, 0.0f, 1.0f,
-                  MenuAction::SetSfxVolume);
-        row.y += rowHeight + rowGap;
-        AddStepperRow(row, buttonWidth, buttonGap, "鼠标灵敏度",
+        AddStepperRow(Right(), buttonWidth, buttonGap, "鼠标灵敏度",
                       Sensitivity(state.sensitivity), MenuAction::SensitivityDown,
                       MenuAction::SensitivityUp);
-        row.y += rowHeight + rowGap;
-        AddStepperRow(row, buttonWidth, buttonGap, "生命恢复速率",
-                      RegenRate(state.regenRate), MenuAction::RegenRateDown,
-                      MenuAction::RegenRateUp);
-        row.y += rowHeight + rowGap;
-        AddStepperRow(row, buttonWidth, buttonGap, "恢复上限",
-                      RegenCap(state.regenCap), MenuAction::RegenCapDown,
-                      MenuAction::RegenCapUp);
-        row.y += rowHeight + rowGap;
-        AddCommand(row, "返回", MenuAction::Back);
+        AddTextInput(Right(), "生命恢复速率", state.regenRate, 0.0f, 20.0f, false,
+                     MenuAction::SetRegenRateText);
+        AddTextInput(Right(), "恢复上限", state.regenCap, 0.0f, 100.0f, true,
+                     MenuAction::SetRegenCapText);
+        AddTextInput(Right(), "生成间隔", state.spawnInterval, 0.5f, 30.0f, false,
+                     MenuAction::SetSpawnIntervalText);
+        AddTextInput(Right(), "怪物上限", static_cast<float>(state.monsterCap), 1.0f, 64.0f, true,
+                     MenuAction::SetMonsterCapText);
+        AddCommand(Right(), "返回", MenuAction::Back);
     } else {
         const bool result = screen_ == Screen::Victory || screen_ == Screen::Defeat;
         switch (screen_) {
@@ -452,6 +522,14 @@ void GameMenu::Rebuild(float width, float height, const MenuVisualState& state) 
         }
     }
 
+    const float settingsTop = panel_.y + 24.0f * scale_;
+    const float settingsBottom = settingsTop + settingsViewportHeight_;
+    for (std::size_t i = 0; i < entries_.size(); ++i) {
+        entries_[i].editing = static_cast<int>(i) == editingIndex_;
+        entries_[i].visible = screen_ != Screen::Settings
+            || (entries_[i].rect.y >= settingsTop
+                && entries_[i].rect.y + entries_[i].rect.h <= settingsBottom);
+    }
     selected_ = entries_.empty() ? 0 : std::min(selected_, entries_.size() - 1);
     if (hovered_ >= static_cast<int>(entries_.size())) hovered_ = -1;
 }
@@ -513,11 +591,54 @@ void GameMenu::MoveSelection(int dx, int dy) {
     }
 }
 
+void GameMenu::CommitTextEdit() {
+    if (editingIndex_ < 0 || editingIndex_ >= static_cast<int>(entries_.size())) {
+        editingIndex_ = -1;
+        editText_.clear();
+        return;
+    }
+    auto& entry = entries_[static_cast<std::size_t>(editingIndex_)];
+    const bool malformed = editText_.empty() || editText_ == "."
+        || (entry.integerInput && editText_.find('.') != std::string::npos);
+    char* end = nullptr;
+    const float parsed = std::strtof(editText_.c_str(), &end);
+    const bool validNumber = end != editText_.c_str() && end && *end == '\0'
+        && std::isfinite(parsed);
+    if (!malformed && validNumber) {
+        float value = std::clamp(parsed, entry.minValue, entry.maxValue);
+        if (entry.integerInput) value = static_cast<float>(std::lround(value));
+        entry.number = value;
+        entry.value = FormatInput(value, entry.integerInput);
+        Emit(entry.action, value);
+    }
+    // Empty, partial or otherwise invalid input simply restores the old value.
+    editingIndex_ = -1;
+    editText_.clear();
+}
+
+bool GameMenu::HandleChar(unsigned int codepoint) {
+    if (editingIndex_ < 0 || editingIndex_ >= static_cast<int>(entries_.size())) return false;
+    const auto& entry = entries_[static_cast<std::size_t>(editingIndex_)];
+    if (editText_.size() >= 12) return true;
+    if (codepoint >= '0' && codepoint <= '9') {
+        editText_.push_back(static_cast<char>(codepoint));
+    } else if (codepoint == '.' && !entry.integerInput
+               && editText_.find('.') == std::string::npos) {
+        editText_.push_back('.');
+    }
+    // Every other codepoint is intentionally ignored.
+    return true;
+}
+
 void GameMenu::Emit(MenuAction action, float value) {
     if (valueCallback_ && (action == MenuAction::SetMasterVolume
                            || action == MenuAction::SetMusicVolume
                            || action == MenuAction::SetSfxVolume
-                           || action == MenuAction::SetRenderScale)) {
+                           || action == MenuAction::SetRenderScale
+                           || action == MenuAction::SetRegenRateText
+                           || action == MenuAction::SetRegenCapText
+                           || action == MenuAction::SetSpawnIntervalText
+                           || action == MenuAction::SetMonsterCapText)) {
         valueCallback_(action, value);
     } else if (callback_) {
         callback_(action);
@@ -527,6 +648,18 @@ void GameMenu::Emit(MenuAction action, float value) {
 bool GameMenu::HandleKey(gldx::win::Key key, gldx::win::KeyAction action) {
     using gldx::win::Key;
     using gldx::win::KeyAction;
+    if (editingIndex_ >= 0) {
+        if (action == KeyAction::Release) return true;
+        if (key == Key::Escape) {
+            editingIndex_ = -1;
+            editText_.clear();
+        } else if (key == Key::Enter) {
+            CommitTextEdit();
+        } else if (key == Key::Backspace && !editText_.empty()) {
+            editText_.pop_back();
+        }
+        return true;
+    }
     if (capture_ && action != KeyAction::Release) {
         if (key == Key::Escape) {
             capture_.reset();
@@ -551,11 +684,15 @@ bool GameMenu::HandleKey(gldx::win::Key key, gldx::win::KeyAction action) {
         if (key == Key::Down) MoveSelection(0, 1);
         if (key == Key::Left) MoveSelection(-1, 0);
         if (key == Key::Right) MoveSelection(1, 0);
+        EnsureSelectionVisible();
         return true;
     }
     if (key == Key::Enter && action == KeyAction::Press && !entries_.empty()) {
         selected_ = std::min(selected_, entries_.size() - 1);
-        if (screen_ == Screen::Bindings && entries_[selected_].binding != BindAction::Count) {
+        if (entries_[selected_].kind == EntryKind::TextInput) {
+            editingIndex_ = static_cast<int>(selected_);
+            editText_ = entries_[selected_].value;
+        } else if (screen_ == Screen::Bindings && entries_[selected_].binding != BindAction::Count) {
             capture_ = entries_[selected_].binding;
         } else {
             Emit(entries_[selected_].action);
@@ -571,8 +708,8 @@ void GameMenu::UpdateSliderFromCursor(gldx::win::Vec2d logicalPos,
         || logicalSize.x <= 0.0) return;
     auto& entry = entries_[static_cast<std::size_t>(sliderDrag_)];
     const double x = logicalPos.x * static_cast<double>(fbw) / logicalSize.x;
-    const double start = entry.rect.x + entry.rect.w * 0.44;
-    const double width = std::max(1.0f, entry.rect.w * 0.44f);
+    const double start = entry.rect.x + entry.rect.w * 0.46;
+    const double width = std::max(1.0f, entry.rect.w * 0.32f);
     const float ratio = std::clamp(static_cast<float>((x - start) / width), 0.0f, 1.0f);
     const float raw = entry.minValue + ratio * (entry.maxValue - entry.minValue);
     entry.number = std::clamp(std::round(raw / entry.stepValue) * entry.stepValue,
@@ -601,6 +738,7 @@ void GameMenu::HandleCursor(gldx::win::Vec2d logicalPos,
     const double x = logicalPos.x * static_cast<double>(fbw) / logicalSize.x;
     const double y = logicalPos.y * static_cast<double>(fbh) / logicalSize.y;
     for (std::size_t i = 0; i < entries_.size(); ++i) {
+        if (!entries_[i].visible) continue;
         const Rect& r = entries_[i].rect;
         if (x >= r.x && x <= r.x + r.w && y >= r.y && y <= r.y + r.h) {
             hovered_ = static_cast<int>(i);
@@ -613,9 +751,14 @@ bool GameMenu::HandleClick(gldx::win::Vec2d logicalPos,
                            gldx::win::Vec2d logicalSize, int fbw, int fbh) {
     HandleCursor(logicalPos, logicalSize, fbw, fbh);
     if (screen_ == Screen::Playing) return false;
+    if (editingIndex_ >= 0 && hovered_ != editingIndex_) CommitTextEdit();
     if (hovered_ >= 0 && hovered_ < static_cast<int>(entries_.size())) {
         selected_ = static_cast<std::size_t>(hovered_);
-        if (entries_[selected_].kind == EntryKind::Slider) {
+        if (entries_[selected_].kind == EntryKind::TextInput) {
+            editingIndex_ = static_cast<int>(selected_);
+            editText_ = entries_[selected_].value;
+            sliderDrag_ = -1;
+        } else if (entries_[selected_].kind == EntryKind::Slider) {
             sliderDrag_ = static_cast<int>(selected_);
             UpdateSliderFromCursor(logicalPos, logicalSize, fbw, fbh);
         } else if (screen_ == Screen::Bindings && entries_[selected_].binding != BindAction::Count) {
@@ -671,9 +814,15 @@ void GameMenu::DrawEntryChrome(gldx::SpriteBatch& batch, const Entry& entry,
         tint.a = 1.0f;
     }
     DrawGlass(batch, entry.rect, tint, 28.0f * scale_);
+    if (entry.kind == EntryKind::TextInput && entry.editing) {
+        batch.Draw(white_, entry.rect.x + 8.0f * scale_,
+                   entry.rect.y + entry.rect.h - 3.0f * scale_,
+                   entry.rect.w - 16.0f * scale_, 2.0f * scale_,
+                   glm::vec4(0.42f, 0.88f, 1.0f, 0.96f));
+    }
     if (entry.kind == EntryKind::Slider) {
-        const float start = entry.rect.x + entry.rect.w * 0.44f;
-        const float width = entry.rect.w * 0.44f;
+        const float start = entry.rect.x + entry.rect.w * 0.46f;
+        const float width = entry.rect.w * 0.32f;
         const float ratio = std::clamp((entry.number - entry.minValue)
                                        / std::max(0.0001f, entry.maxValue - entry.minValue), 0.0f, 1.0f);
         const float y = entry.rect.y + entry.rect.h * 0.5f - 2.0f * scale_;
@@ -715,6 +864,16 @@ void GameMenu::DrawEntryText(gldx::SpriteBatch& batch, const Entry& entry,
     const float lineHeight = font_.lineGap() * pixelSize / font_.bakeSize();
     const float top = entry.rect.y + (entry.rect.h - lineHeight) * 0.5f - s;
 
+    if (entry.kind == EntryKind::TextInput) {
+        const float metaSize = 20.0f * s;
+        const float metaHeight = font_.lineGap() * metaSize / font_.bakeSize();
+        const float metaTop = entry.rect.y + (entry.rect.h - metaHeight) * 0.5f - s;
+        gldx::TextRenderer::Draw(batch, font_, entry.caption, entry.captionX,
+                                 metaTop, metaSize, color);
+        const std::string value = entry.editing ? editText_ + "_" : entry.value;
+        DrawRight(batch, value, entry.valueX, metaTop, metaSize, color);
+        return;
+    }
     if (entry.kind == EntryKind::Slider) {
         const float metaSize = 20.0f * s;
         const float metaHeight = font_.lineGap() * metaSize / font_.bakeSize();
@@ -772,13 +931,14 @@ void GameMenu::Draw(gldx::RenderFrame& frame, const MenuVisualState& state) {
     DrawGlass(batch, shadow, glm::vec4(0.05f, 0.09f, 0.16f, 0.58f), 34.0f * s);
     DrawGlass(batch, panel_, glm::vec4(0.54f, 0.70f, 0.91f, 0.82f), 34.0f * s);
     for (std::size_t i = 0; i < entries_.size(); ++i) {
+        if (!entries_[i].visible) continue;
         DrawEntryChrome(batch, entries_[i], hovered_ == static_cast<int>(i),
                         selected_ == i);
     }
 
     // A restrained focus rail remains visible independently of hover, including
     // after the cursor leaves the window and keyboard navigation takes over.
-    if (selected_ < entries_.size()) {
+    if (selected_ < entries_.size() && entries_[selected_].visible) {
         const Rect& r = entries_[selected_].rect;
         batch.Draw(white_, r.x + 9.0f * s, r.y + r.h * 0.5f - 10.0f * s,
                    2.0f * s, 20.0f * s, glm::vec4(0.52f, 0.91f, 1.0f, 0.92f));
@@ -787,6 +947,7 @@ void GameMenu::Draw(gldx::RenderFrame& frame, const MenuVisualState& state) {
     glm::vec4 titleColor{0.94f, 0.98f, 1.0f, 0.98f};
     if (screen_ == Screen::Victory) titleColor = {0.61f, 1.0f, 0.82f, 1.0f};
     if (screen_ == Screen::Defeat) titleColor = {1.0f, 0.61f, 0.65f, 1.0f};
+    DrawSettingsScrollbar(batch);
     DrawCentered(batch, title_, panel_.x + panel_.w * 0.5f,
                  panel_.y - 92.0f * s, 52.0f * s, titleColor, true);
     DrawCentered(batch, subtitle_, panel_.x + panel_.w * 0.5f,
@@ -801,9 +962,9 @@ void GameMenu::Draw(gldx::RenderFrame& frame, const MenuVisualState& state) {
                      panel_.y + 28.0f * s, 18.0f * s,
                      glm::vec4(0.76f, 0.86f, 0.96f, 0.90f));
     } else if (screen_ == Screen::Victory || screen_ == Screen::Defeat) {
-        const std::string first = "击杀 " + std::to_string(state.kills) + " / "
-            + std::to_string(state.totalEnemies) + "     生命 "
-            + std::to_string(state.health);
+        const std::string first = "击杀 " + std::to_string(state.kills)
+            + "     经验 " + std::to_string(state.experience)
+            + "     生命 " + std::to_string(state.health);
         DrawCentered(batch, first, panel_.x + panel_.w * 0.5f,
                      panel_.y + 24.0f * s, 20.0f * s,
                      glm::vec4(0.85f, 0.93f, 1.0f, 0.96f));
@@ -813,6 +974,7 @@ void GameMenu::Draw(gldx::RenderFrame& frame, const MenuVisualState& state) {
     }
 
     for (std::size_t i = 0; i < entries_.size(); ++i) {
+        if (!entries_[i].visible) continue;
         DrawEntryText(batch, entries_[i], hovered_ == static_cast<int>(i),
                       selected_ == i);
     }

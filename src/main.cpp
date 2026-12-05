@@ -37,6 +37,7 @@ int main(int argc, char** argv) {
          "distance", "pos-x", "pos-z", "action", "shading", "object",
          "bloom-strength", "bloom-threshold", "pipeline", "msaa",
          "regen-rate", "regen-cap", "regen-delay", "render-scale", "shadow-size",
+         "monster-cap", "spawn-interval", "spawn-radius",
          "scene", "weather"},
         "IslandRoam");
     if (flags.wantsHelp()) {
@@ -49,6 +50,7 @@ int main(int argc, char** argv) {
         std::printf("  --regen-rate HP/s --regen-cap HP --regen-delay seconds\n");
         std::printf("  --render-scale 0.5..1.0 (scene only; HUD stays native)\n");
         std::printf("  --scene day|sunset|night --weather clear|rain|snow\n");
+        std::printf("  --monster-cap N --spawn-interval seconds --spawn-radius meters\n");
         return 0;
     }
 
@@ -85,6 +87,9 @@ int main(int argc, char** argv) {
     options.regenRate = flags.real("regen-rate", options.regenRate, 0.0f, 20.0f);
     options.regenCap = flags.real("regen-cap", options.regenCap, 0.0f, 100.0f);
     options.regenDelay = flags.real("regen-delay", options.regenDelay, 0.0f, 30.0f);
+    options.monsterCap = static_cast<int>(flags.real("monster-cap", options.monsterCap, 1.0f, 64.0f));
+    options.spawnInterval = flags.real("spawn-interval", options.spawnInterval, 0.5f, 30.0f);
+    options.spawnRadius = flags.real("spawn-radius", options.spawnRadius, 8.0f, 40.0f);
     options.renderScale = flags.real("render-scale", options.renderScale, 0.5f, 1.0f);
     options.shadows = flags.on("shadows", true);
     if (const std::string scene = flags.string("scene", "day"); scene == "day") {

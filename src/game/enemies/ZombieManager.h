@@ -23,7 +23,10 @@ public:
 
     bool Init();
     void Reset(std::uint32_t seed);
-    void StartWave(std::uint32_t seed);
+    void StartWave(std::uint32_t seed); // legacy fixture only
+    bool SpawnOne(World& world, const glm::vec3& playerPosition,
+                  std::uint32_t spawnSeed, float spawnRadius = 18.0f);
+    void DespawnFar(const glm::vec3& playerPosition, float maxDistance);
     void Update(World& world, const Character& player, float dt, double time);
     bool Attack(const glm::vec3& origin, const glm::vec3& forward, int damage);
     bool AttackProjectile(const glm::vec3& center, float radius, int damage);
@@ -68,6 +71,7 @@ private:
     std::array<std::optional<gldx::ShaderProgram>, 3> programs_;
     gldx::Mesh cube_;
     std::uint32_t seed_ = 0;
+    std::uint32_t spawnSerial_ = 0;
     double time_ = 0.0;
     int aliveCount_ = 0;
     int killCount_ = 0;

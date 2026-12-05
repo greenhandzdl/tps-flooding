@@ -33,9 +33,12 @@ public:
     std::function<void()> onMouseRelease;
     std::function<void(gldx::win::Vec2d)> onUiCursor;
     std::function<void()> onEscape;
+    std::function<void()> onMap;
     std::function<void(int)> onCommand;
     std::function<bool()> onBindingCapture;
     std::function<bool(float)> onUiScroll;
+    std::function<bool()> onTextInput;
+    std::function<bool(unsigned int)> onUiChar;
     float sensitivity = 1.0f;
 
 private:

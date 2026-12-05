@@ -43,20 +43,50 @@ bool Water::Init(const Terrain& terrain, const gldx::EnvironmentMap& environment
         programs_[static_cast<std::size_t>(i)].emplace(std::move(*program));
     }
 
-    gldx::MeshData data;
-    constexpr int cells = Terrain::kCells;
+    focusChunk_ = glm::ivec2(0);
+    focusCenter_ = glm::vec2(0.0f);
+    Rebuild(terrain);
+
+    for (auto& slot : programs_) {
+        auto& program = *slot;
+        program.Use();
+        program.Set("uHeightMap", 0);
+        program.Set("uEnvironment", static_cast<int>(gldx::texunit::skybox));
+        program.Set("uHalfSize", 220.0f);
+        program.Set("uCenter", focusCenter_);
+        program.Set("uHeightBounds", glm::vec2(Terrain::kEncodeMin, Terrain::kEncodeMax));
+        program.Set("uWaterLevel", Terrain::kWaterLevel);
+    }
+    return true;
+}
+
+void Water::Rebuild(const Terrain& terrain) {
+    constexpr int cells = 128;
     constexpr int side = cells + 1;
+    constexpr float halfSize = 220.0f;
+    constexpr float cellSize = (2.0f * halfSize) / cells;
+    gldx::MeshData data;
     data.vertices.resize(static_cast<std::size_t>(side * side));
     data.indices.reserve(static_cast<std::size_t>(cells * cells * 6));
+    gldx::Texture2DDesc height;
+    height.width = side;
+    height.height = side;
+    height.channels = 1;
+    height.srgb = false;
+    height.pixels.resize(static_cast<std::size_t>(side * side));
     for (int z = 0; z < side; ++z) {
         for (int x = 0; x < side; ++x) {
+            const float wx = focusCenter_.x - halfSize + x * cellSize;
+            const float wz = focusCenter_.y - halfSize + z * cellSize;
             auto& v = data.vertices[static_cast<std::size_t>(z * side + x)];
-            v.position = glm::vec3(-Terrain::kHalfSize + x * Terrain::kCellSize,
-                                   Terrain::kWaterLevel,
-                                   -Terrain::kHalfSize + z * Terrain::kCellSize);
+            v.position = glm::vec3(wx, Terrain::kWaterLevel, wz);
             v.normal = glm::vec3(0.0f, 1.0f, 0.0f);
             v.uv = glm::vec2(static_cast<float>(x) / cells, static_cast<float>(z) / cells);
             v.color = glm::vec4(1.0f);
+            const float h = terrain.HeightAt(wx, wz);
+            height.pixels[static_cast<std::size_t>(z * side + x)] =
+                static_cast<std::uint8_t>(std::clamp((h - Terrain::kEncodeMin)
+                    / (Terrain::kEncodeMax - Terrain::kEncodeMin), 0.0f, 1.0f) * 255.0f + 0.5f);
         }
     }
     for (int z = 0; z < cells; ++z) {
@@ -69,18 +99,22 @@ bool Water::Init(const Terrain& terrain, const gldx::EnvironmentMap& environment
         }
     }
     mesh_.Upload(std::move(data));
-    heightMap_.Upload(terrain.MakeHeightDesc());
-
+    heightMap_.Upload(height);
     for (auto& slot : programs_) {
-        auto& program = *slot;
-        program.Use();
-        program.Set("uHeightMap", 0);
-        program.Set("uEnvironment", static_cast<int>(gldx::texunit::skybox));
-        program.Set("uHalfSize", Terrain::kHalfSize);
-        program.Set("uHeightBounds", glm::vec2(Terrain::kEncodeMin, Terrain::kEncodeMax));
-        program.Set("uWaterLevel", Terrain::kWaterLevel);
+        if (!slot) continue;
+        slot->Use();
+        slot->Set("uCenter", focusCenter_);
+        slot->Set("uHalfSize", halfSize);
     }
-    return true;
+}
+
+void Water::SetFocus(const Terrain& terrain, glm::vec2 focus) {
+    const glm::ivec2 chunk(static_cast<int>(std::floor(focus.x / 16.0f)),
+                           static_cast<int>(std::floor(focus.y / 16.0f)));
+    if (chunk == focusChunk_) return;
+    focusChunk_ = chunk;
+    focusCenter_ = glm::vec2(chunk) * 16.0f;
+    Rebuild(terrain);
 }
 
 bool Water::ready() const noexcept {

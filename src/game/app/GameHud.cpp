@@ -79,13 +79,10 @@ void PlayerVitalsPass::Execute(gldx::RenderFrame& frame) {
         std::snprintf(text, sizeof(text), "生命 %d / %d", telemetry_.health, telemetry_.maxHealth);
         gldx::TextRenderer::Draw(batch, *frame.overlay.font, text, x, y + 30.0f, 20.0f,
                                  glm::vec4(0.92f, 0.97f, 1.0f, 0.96f));
-        std::snprintf(text, sizeof(text), "击杀 %d / %d", telemetry_.kills, telemetry_.totalEnemies);
+        std::snprintf(text, sizeof(text), "经验 %d | 击杀 %d", telemetry_.experience, telemetry_.kills);
         gldx::TextRenderer::Draw(batch, *frame.overlay.font, text, x + 158.0f, y + 30.0f, 20.0f,
                                  glm::vec4(0.78f, 0.86f, 0.94f, 0.90f));
-        if (telemetry_.nextWaveIn >= 0.0f)
-            std::snprintf(text, sizeof(text), "第 %d 波 | 下一波 %.1f 秒", telemetry_.wave, telemetry_.nextWaveIn);
-        else
-            std::snprintf(text, sizeof(text), "第 %d 波", telemetry_.wave);
+        std::snprintf(text, sizeof(text), "怪物 %d / %d", telemetry_.aliveEnemies, telemetry_.monsterCap);
         gldx::TextRenderer::Draw(batch, *frame.overlay.font, text, x, y + 56.0f, 18.0f,
                                  glm::vec4(0.65f, 0.83f, 0.95f, 0.90f));
     }

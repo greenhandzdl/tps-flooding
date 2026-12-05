@@ -6,6 +6,8 @@ namespace game {
 // at bake time, so it is also the single manifest for the CJK glyph atlas.
 inline constexpr std::string_view kGameTextManifest = R"MANIFEST(
 海岛求生
+海岛地图
+玩家
 第三人称海岛生存
 游戏暂停
 仿真已暂停
@@ -66,6 +68,10 @@ inline constexpr std::string_view kGameTextManifest = R"MANIFEST(
 当前物体
 恢复速率
 恢复上限
+经验
+怪物
+生成间隔
+怪物上限
 血量显示
 调试信息
 着色风格

@@ -24,9 +24,9 @@ struct Telemetry {
     int health = 100;
     int maxHealth = 100;
     int kills = 0;
-    int totalEnemies = 0;
-    int wave = 1;
-    float nextWaveIn = -1.0f;
+    int experience = 0;
+    int aliveEnemies = 0;
+    int monsterCap = 0;
     float damageFlash = 0.0f;
     bool grounded = true;
     bool swimming = false;

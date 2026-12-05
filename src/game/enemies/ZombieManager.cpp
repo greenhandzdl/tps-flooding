@@ -84,12 +84,96 @@ bool ZombieManager::ready() const noexcept {
 }
 
 void ZombieManager::Reset(std::uint32_t seed) {
+    seed_ = seed;
+    time_ = 0.0;
+    spawnSerial_ = 0;
+    aliveCount_ = 0;
     killCount_ = 0;
-    StartWave(seed);
+    zombies_.clear();
+}
+
+bool ZombieManager::SpawnOne(World& world, const glm::vec3& playerPosition,
+                              std::uint32_t spawnSeed, float spawnRadius) {
+    const glm::vec2 anchor(playerPosition.x, playerPosition.z);
+    std::mt19937 random(spawnSeed ^ 0x5a4f4d42u);
+    std::uniform_real_distribution<float> unit(0.0f, 1.0f);
+    const std::size_t index = spawnSerial_;
+    Zombie zombie;
+    spawnRadius = std::clamp(spawnRadius, 12.0f, 40.0f);
+
+    auto place = [&](glm::vec2 proposed) {
+        const float proposedGround = world.GroundHeightAt(proposed.x, proposed.y, 0.0f);
+        const auto resolved = world.ResolveMovement(proposed, glm::vec2(0.0f), kRadius,
+                                                    proposedGround, true);
+        const glm::vec2 xz = resolved.position;
+        if (!world.terrain().Inside(xz.x, xz.y, 2.0f)) return false;
+        const float ground = world.GroundHeightAt(xz.x, xz.y, proposedGround);
+        if (ground <= Terrain::kWaterLevel + 0.20f) return false;
+        if (glm::distance(xz, anchor) < 7.5f) return false;
+        for (const auto& other : zombies_) {
+            if (!other.spawned) continue;
+            if (glm::distance(xz, glm::vec2(other.position.x, other.position.z)) < 1.65f)
+                return false;
+        }
+        zombie.position = glm::vec3(xz.x, ground, xz.y);
+        zombie.yaw = FaceYaw(anchor - xz);
+        zombie.phase = static_cast<float>(index % 12) * 0.83f
+                     + unit(random) * 2.0f * std::numbers::pi_v<float>;
+        zombie.attackCooldown = 0.15f + 0.35f * unit(random) + 0.04f * static_cast<float>(index);
+        zombie.speedScale = 0.76f + unit(random) * 0.62f;
+        zombie.preferredRange = 0.95f + unit(random) * 0.65f;
+        zombie.turnRate = 4.0f + unit(random) * 3.5f;
+        zombie.strafe = (index % 2 == 0 ? -1.0f : 1.0f) * (0.10f + unit(random) * 0.18f);
+        zombie.spawned = true;
+        return true;
+    };
+
+    bool placed = false;
+    for (int attempt = 0; attempt < 96 && !placed; ++attempt) {
+        const float angle = unit(random) * 2.0f * std::numbers::pi_v<float>;
+        const float radius = spawnRadius * (0.55f + 0.45f * unit(random));
+        placed = place(anchor + glm::vec2(std::cos(angle), std::sin(angle)) * radius);
+    }
+    for (float radius = 10.0f; radius <= spawnRadius && !placed; radius += 2.0f) {
+        for (int step = 0; step < 40 && !placed; ++step) {
+            const float angle = (static_cast<float>(step) + 0.37f * static_cast<float>(index))
+                              * (2.0f * std::numbers::pi_v<float> / 40.0f);
+            placed = place(anchor + glm::vec2(std::cos(angle), std::sin(angle)) * radius);
+        }
+    }
+    if (!placed) return false;
+    ++spawnSerial_;
+    zombies_.push_back(zombie);
+    ++aliveCount_;
+    if (std::getenv("GLDX_GAME_TRACE")) {
+        std::fprintf(stderr,
+            "[trace] spawn #%zu pos=(%.2f,%.2f,%.2f) player distance=%.2f speed=%.2f\n",
+            index, zombie.position.x, zombie.position.y, zombie.position.z,
+            glm::distance(glm::vec2(zombie.position.x, zombie.position.z), anchor),
+            zombie.speedScale);
+    }
+    return true;
+}
+
+void ZombieManager::DespawnFar(const glm::vec3& playerPosition, float maxDistance) {
+    if (maxDistance <= 0.0f) return;
+    const glm::vec2 anchor(playerPosition.x, playerPosition.z);
+    zombies_.erase(std::remove_if(zombies_.begin(), zombies_.end(), [&](const Zombie& zombie) {
+        const bool expired = !zombie.alive && zombie.deathElapsed >= 1.20f;
+        const float distance = glm::distance(glm::vec2(zombie.position.x, zombie.position.z), anchor);
+        const bool tooFar = zombie.alive && distance > maxDistance;
+        if (tooFar) {
+            --aliveCount_;
+            if (std::getenv("GLDX_GAME_TRACE"))
+                std::fprintf(stderr, "[trace] despawn distance=%.2f > %.2f\n", distance, maxDistance);
+        }
+        return expired || tooFar;
+    }), zombies_.end());
 }
 
 void ZombieManager::StartWave(std::uint32_t seed) {
     seed_ = seed;
+    spawnSerial_ = 0;
     time_ = 0.0;
     zombies_.clear();
     zombies_.resize(kZombieCount);

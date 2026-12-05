@@ -129,6 +129,7 @@ Window::Window(const WindowDesc& desc) : desc_(desc) {
     if (!App::Get().Ok()) return;   // GLFW never came up: stay inert
 
     glfwWindowHint(GLFW_RESIZABLE, desc_.resizable ? GLFW_TRUE : GLFW_FALSE);
+    glfwWindowHint(GLFW_FLOATING, desc_.floating ? GLFW_TRUE : GLFW_FALSE);
 
     handle_ = glfwCreateWindow(desc_.width, desc_.height, desc_.title, nullptr, nullptr);
     if (!handle_) {

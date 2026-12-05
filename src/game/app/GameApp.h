@@ -8,6 +8,7 @@
 #include "game/enemies/ZombieManager.h"
 #include "game/ui/GameMenu.h"
 #include "game/world/Water.h"
+#include "game/map/MapWindow.h"
 #include "game/world/World.h"
 #include "game/weather/WeatherPass.h"
 
@@ -49,6 +50,9 @@ struct GameOptions {
     float regenRate = 3.0f;
     float regenCap = 100.0f;
     float regenDelay = 4.0f;
+    int monsterCap = 12;
+    float spawnInterval = 4.0f;
+    float spawnRadius = 18.0f;
     bool scripted = false;
     bool forceMenu = false;
     ShadingMode shading = ShadingMode::Pbr;
@@ -70,11 +74,15 @@ private:
     void SetScreen(Screen screen);
     void ResetGame();
     void DamagePlayer(int amount, bool force = false);
+    [[nodiscard]] int MonsterCapForXP() const noexcept;
     void HandleEscape();
     void HandleMenuAction(MenuAction action);
     void HandleCommand(int command);
     void UpdateMenuState();
     void UpdateEnvironment();
+    void ToggleMap();
+    void CloseMap();
+    void TeleportToAnchor(glm::vec2 anchor);
     [[nodiscard]] bool LoadSkyTexture(SceneTime scene);
 
     gldx::win::Window& window_;
@@ -104,6 +112,8 @@ private:
     ZombieManager zombies_;
     AudioManager audio_;
     GameMenu menu_;
+    std::unique_ptr<MapWindow> map_;
+    Screen mapReturnScreen_ = Screen::Playing;
     MenuVisualState menuState_;
     Screen settingsReturn_ = Screen::MainMenu;
     DeferredScenePass* deferred_ = nullptr;
@@ -122,8 +132,10 @@ private:
     float swimSfxClock_ = 0.0f;
     float regenCooldown_ = 0.0f;
     float regenAccumulator_ = 0.0f;
-    int wave_ = 1;
-    float nextWaveIn_ = -1.0f;
+    int experience_ = 0;
+    int lastExperienceKillCount_ = 0;
+    float spawnCooldown_ = 0.0f;
+    std::uint32_t spawnSerial_ = 0;
 
     double simTime_ = 0.0;
     double runStartedAt_ = 0.0;

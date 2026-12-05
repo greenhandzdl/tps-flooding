@@ -87,6 +87,7 @@ struct WindowDesc {
     int         height    = 600;
     const char* title     = "gldx";
     bool        resizable = true;
+    bool        floating  = false;
 };
 
 // Knobs for App::Run. quitAfterSeconds mirrors the gldxcli `--quit-after`

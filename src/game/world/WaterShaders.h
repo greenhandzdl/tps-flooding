@@ -52,6 +52,7 @@ uniform float uSunIntensity;
 uniform float uTime;
 uniform float uWaterLevel;
 uniform float uHalfSize;
+uniform vec2 uCenter;
 uniform vec2 uHeightBounds;
 uniform sampler2D uHeightMap;
 uniform samplerCube uEnvironment;
@@ -75,7 +76,7 @@ vec3 F_Schlick(float u, vec3 f0) {
     return f0 + (vec3(1.0) - f0) * pow(1.0 - u, 5.0);
 }
 void main() {
-    vec2 heightUV = (vWorldPos.xz + vec2(uHalfSize)) / (2.0 * uHalfSize);
+    vec2 heightUV = (vWorldPos.xz - uCenter + vec2(uHalfSize)) / (2.0 * uHalfSize);
     float encoded = texture(uHeightMap, heightUV).r;
     float floorHeight = mix(uHeightBounds.x, uHeightBounds.y, encoded);
     float depth = max(vWorldPos.y - floorHeight, 0.0);
@@ -144,6 +145,7 @@ uniform vec3 uSunColor;
 uniform float uSunIntensity;
 uniform float uTime;
 uniform float uHalfSize;
+uniform vec2 uCenter;
 uniform vec2 uHeightBounds;
 uniform sampler2D uHeightMap;
 uniform vec3 uFogColor;
@@ -151,7 +153,7 @@ uniform float uFogStart;
 uniform float uFogEnd;
 )GLSL") + gldx::shaders::kToonLighting + R"GLSL(
 void main() {
-    vec2 uv = (vWorldPos.xz + vec2(uHalfSize)) / (2.0 * uHalfSize);
+    vec2 uv = (vWorldPos.xz - uCenter + vec2(uHalfSize)) / (2.0 * uHalfSize);
     float floorHeight = mix(uHeightBounds.x, uHeightBounds.y, texture(uHeightMap, uv).r);
     float depth = max(vWorldPos.y - floorHeight, 0.0);
     vec3 N = normalize(vNormal);
@@ -185,6 +187,7 @@ uniform vec3 uSunDir;
 uniform vec3 uSunColor;
 uniform float uSunIntensity;
 uniform float uHalfSize;
+uniform vec2 uCenter;
 uniform vec2 uHeightBounds;
 uniform sampler2D uHeightMap;
 uniform vec3 uFogColor;
@@ -192,7 +195,7 @@ uniform float uFogStart;
 uniform float uFogEnd;
 )GLSL") + gldx::shaders::kToonLighting + R"GLSL(
 void main() {
-    vec2 uv = (vWorldPos.xz + vec2(uHalfSize)) / (2.0 * uHalfSize);
+    vec2 uv = (vWorldPos.xz - uCenter + vec2(uHalfSize)) / (2.0 * uHalfSize);
     float floorHeight = mix(uHeightBounds.x, uHeightBounds.y, texture(uHeightMap, uv).r);
     float depth = max(vWorldPos.y - floorHeight, 0.0);
     vec3 N = normalize(vNormal);

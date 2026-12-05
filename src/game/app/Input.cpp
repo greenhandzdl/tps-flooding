@@ -35,6 +35,10 @@ Input::Input(gldx::win::Window& window, bool scripted) : scripted_(scripted) {
 
     window.OnKey([this](gldx::win::Window& win, gldx::win::Key key,
                         gldx::win::KeyAction action, int) {
+        if (onTextInput && onTextInput()) {
+            if (onUiKey) onUiKey(key, action);
+            return;
+        }
         if (onBindingCapture && onBindingCapture()) {
             if (onUiKey) onUiKey(key, action);
             return;
@@ -60,10 +64,14 @@ Input::Input(gldx::win::Window& window, bool scripted) : scripted_(scripted) {
             case gldx::win::Key::H: showHud = !showHud; break;
             case gldx::win::Key::V: showVitals = !showVitals; break;
             case gldx::win::Key::B: showDebug = !showDebug; break;
+            case gldx::win::Key::M: if (onMap) onMap(); break;
             case gldx::win::Key::X: win.Close(); break;
             default: break;
         }
         if (key == bindings_[BindAction::Pause] && onEscape) onEscape();
+    });
+    window.OnChar([this](gldx::win::Window&, unsigned int codepoint) {
+        if (onUiChar) onUiChar(codepoint);
     });
     window.OnMouseButton([this](gldx::win::Window& win, gldx::win::MouseButton button,
                                 gldx::win::KeyAction action, int) {

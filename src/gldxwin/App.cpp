@@ -11,6 +11,7 @@ module;
 
 #include "gldxwin/gmf.hpp"
 
+#include <algorithm>
 #include <cstdint>
 #include <cstdlib>
 
@@ -172,8 +173,9 @@ int App::Run(const RunOptions& options) {
         glfwPollEvents();
         const double now = glfwGetTime();
 
-        for (Window* w : windows_) {
-            if (!w->Ok() || w->ShouldClose()) continue;
+        for (std::size_t windowIndex = 0; windowIndex < windows_.size();) {
+            Window* w = windows_[windowIndex];
+            if (!w->Ok() || w->ShouldClose()) { ++windowIndex; continue; }
 
             if (w->closeOnEsc_ && glfwGetKey(w->handle_, GLFW_KEY_ESCAPE) == GLFW_PRESS)
                 w->Close();
@@ -191,10 +193,19 @@ int App::Run(const RunOptions& options) {
             // gldxwin.cppm promises "with that window's context current" for
             // OnCreate/OnDestroy; this closes the same guarantee for OnFrame).
             glfwMakeContextCurrent(w->handle_);
+            if (!w->createdHook_) {
+                w->ResetTiming(startedAt);
+                w->RunCreate();
+            }
 
             FrameInfo info;
             w->FillFrameInfo(info, startedAt, now);
             if (w->onFrame_) w->onFrame_(info);
+            // A callback may destroy its own Window (the map does this on
+            // close). Unregister erases the current slot, so do not use the
+            // stale pointer or advance past the next window.
+            if (std::find(windows_.begin(), windows_.end(), w) == windows_.end())
+                continue;
 
             // Capture after the demo has drawn this frame but before the swap, so
             // the back buffer still holds the fresh image. One window is enough to
@@ -210,6 +221,7 @@ int App::Run(const RunOptions& options) {
             }
 
             glfwSwapBuffers(w->handle_);
+            ++windowIndex;
         }
     }
     return 0;

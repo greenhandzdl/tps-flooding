@@ -24,6 +24,7 @@ import gldxcli;
 #include "game/render/DeferredScenePass.h"
 #include "game/render/ScenePass.h"
 #include "game/render/WorldShadowPass.h"
+#include "game/map/MapWindow.h"
 #include "game/render/SlashEffect.h"
 #include "game/ui/MenuPass.h"
 #include "game/ui/GameText.h"
@@ -99,16 +100,27 @@ GameApp::GameApp(gldx::win::Window& window, GameOptions options)
             case MenuAction::SetMusicVolume: audio_.SetMusicVolume(value); break;
             case MenuAction::SetSfxVolume: audio_.SetSfxVolume(value); break;
             case MenuAction::SetRenderScale: options_.renderScale = value; break;
+            case MenuAction::SetRegenRateText: options_.regenRate = value; break;
+            case MenuAction::SetRegenCapText: options_.regenCap = value; break;
+            case MenuAction::SetSpawnIntervalText: options_.spawnInterval = value; break;
+            case MenuAction::SetMonsterCapText: options_.monsterCap = static_cast<int>(value); break;
             default: break;
         }
         UpdateMenuState();
     });
     input_.onMouseRelease = [this] { menu_.EndSliderDrag(); };
     menu_.SetBindings(input_.bindings());
+    input_.onMap = [this] { ToggleMap(); };
     input_.onBindingCapture = [this] { return menu_.waitingForKey(); };
+    input_.onTextInput = [this] { return menu_.editingText(); };
+    input_.onUiChar = [this](unsigned int codepoint) { return menu_.HandleChar(codepoint); };
     input_.onUiScroll = [this](float dy) {
         if (menu_.screen() == Screen::Bindings) {
             menu_.CycleBindingKey(dy > 0.0f ? 1 : -1);
+            return true;
+        }
+        if (menu_.screen() == Screen::Settings) {
+            menu_.ScrollSettings(dy > 0.0f ? -1 : 1);
             return true;
         }
         return false;
@@ -264,6 +276,40 @@ GameApp::~GameApp() {
     audio_.Shutdown();
 }
 
+void GameApp::ToggleMap() {
+    if (map_) {
+        CloseMap();
+        return;
+    }
+    if (menu_.screen() != Screen::Playing && menu_.screen() != Screen::Paused) return;
+    mapReturnScreen_ = menu_.screen();
+    if (menu_.screen() == Screen::Playing) SetScreen(Screen::Paused);
+    MapWindow::Callbacks callbacks;
+    callbacks.onTeleport = [this](glm::vec2 anchor) { TeleportToAnchor(anchor); };
+    callbacks.onClose = [this] { CloseMap(); };
+    map_ = std::make_unique<MapWindow>(world_, character_, zombies_, std::move(callbacks));
+    glfwMakeContextCurrent(window_.Handle());
+}
+
+void GameApp::CloseMap() {
+    if (!map_) return;
+    map_.reset();
+    glfwMakeContextCurrent(window_.Handle());
+    if (mapReturnScreen_ == Screen::Playing && menu_.screen() == Screen::Paused)
+        SetScreen(Screen::Playing);
+}
+
+void GameApp::TeleportToAnchor(glm::vec2 anchor) {
+    if (!map_) return;
+    const glm::vec3 safe = world_.FindSafeSpawn(anchor, 0.34f);
+    character_.ResetForNewGame(safe);
+    world_.SetFocus(anchor);
+    spawnInvulnerability_ = 5.0f;
+    if (std::getenv("GLDX_GAME_TRACE"))
+        std::fprintf(stderr, "[map] teleport to %.2f %.2f %.2f\n", safe.x, safe.y, safe.z);
+    CloseMap();
+}
+
 void GameApp::SetScreen(Screen screen) {
     const Screen previous = menu_.screen();
     if (previous == Screen::Playing && screen != Screen::Playing) {
@@ -294,8 +340,10 @@ void GameApp::ResetGame() {
     spawnInvulnerability_ = 5.0f;
     regenCooldown_ = 0.0f;
     regenAccumulator_ = 0.0f;
-    wave_ = 1;
-    nextWaveIn_ = -1.0f;
+    experience_ = 0;
+    lastExperienceKillCount_ = 0;
+    spawnCooldown_ = 0.0f;
+    spawnSerial_ = 0;
     wasSwimming_ = false;
     swimSfxClock_ = 0.0f;
     damageFlash_ = 0.0f;
@@ -311,6 +359,10 @@ void GameApp::ResetGame() {
     zombies_.Reset(options_.seed);
     telemetry_.hits = 0;
     UpdateMenuState();
+}
+
+int GameApp::MonsterCapForXP() const noexcept {
+    return std::min(options_.monsterCap, 3 + experience_ / 20);
 }
 
 void GameApp::DamagePlayer(int amount, bool force) {
@@ -435,6 +487,18 @@ void GameApp::HandleMenuAction(MenuAction action) {
             options_.regenCap = adjust(options_.regenCap, delta, 0.0f, 100.0f);
             break;
         }
+        case MenuAction::SpawnIntervalDown:
+        case MenuAction::SpawnIntervalUp: {
+            const float delta = action == MenuAction::SpawnIntervalUp ? 0.5f : -0.5f;
+            options_.spawnInterval = adjust(options_.spawnInterval, delta, 0.5f, 30.0f);
+            break;
+        }
+        case MenuAction::MonsterCapDown:
+        case MenuAction::MonsterCapUp: {
+            const float delta = action == MenuAction::MonsterCapUp ? 1.0f : -1.0f;
+            options_.monsterCap = static_cast<int>(adjust(static_cast<float>(options_.monsterCap), delta, 1.0f, 64.0f));
+            break;
+        }
         default: break;
     }
     UpdateMenuState();
@@ -477,6 +541,48 @@ void GameApp::HandleCommand(int command) {
         case 49:
             if (menu_.screen() == Screen::Bindings) menu_.CycleBindingKey(-1);
             break;
+        case 60: {
+            using gldx::win::Key;
+            using gldx::win::KeyAction;
+            menu_.HandleKey(Key::Right, KeyAction::Press);
+            for (int i = 0; i < 8; ++i) menu_.HandleKey(Key::Down, KeyAction::Press);
+            menu_.HandleKey(Key::Enter, KeyAction::Press);
+            menu_.HandleKey(Key::Backspace, KeyAction::Press);
+            menu_.HandleKey(Key::Backspace, KeyAction::Press);
+            menu_.HandleChar('2');
+            menu_.HandleChar('0');
+            menu_.HandleKey(Key::Enter, KeyAction::Press);
+            if (std::getenv("GLDX_GAME_TRACE"))
+                std::fprintf(stderr, "[trace] valid text cap=%d\n", options_.monsterCap);
+            break;
+        }
+        case 62:
+            for (int i = 0; i < 4; ++i) menu_.ScrollSettings(1);
+            break;
+        case 63:
+            menu_.ScrollSettings(-1);
+            break;
+        case 64: ToggleMap(); break;
+        case 65: CloseMap(); break;
+        case 66: if (map_) map_->ActivateAnchor(0); break;
+        case 67: if (map_) (void)map_->CaptureScreenshot("/tmp/island-map.png"); break;
+        case 61: {
+            using gldx::win::Key;
+            using gldx::win::KeyAction;
+            menu_.HandleKey(Key::Right, KeyAction::Press);
+            for (int i = 0; i < 8; ++i) menu_.HandleKey(Key::Down, KeyAction::Press);
+            menu_.HandleKey(Key::Enter, KeyAction::Press);
+            menu_.HandleKey(Key::Backspace, KeyAction::Press);
+            menu_.HandleKey(Key::Backspace, KeyAction::Press);
+            menu_.HandleChar('1');
+            menu_.HandleChar('2');
+            menu_.HandleChar('x'); // ignored
+            menu_.HandleChar('.');
+            menu_.HandleKey(Key::Enter, KeyAction::Press); // integer decimal is invalid
+            if (std::getenv("GLDX_GAME_TRACE"))
+                std::fprintf(stderr, "[trace] invalid text cap=%d\n", options_.monsterCap);
+            break;
+        }
         case 32:
             DamagePlayer(health_, true);
             HandleMenuAction(MenuAction::Restart);
@@ -503,7 +609,11 @@ void GameApp::UpdateMenuState() {
     menuState_.regenCap = options_.regenCap;
     menuState_.regenDelay = options_.regenDelay;
     menuState_.kills = zombies_.killCount();
-    menuState_.totalEnemies = zombies_.totalCount();
+    menuState_.totalEnemies = zombies_.aliveCount();
+    menuState_.experience = experience_;
+    menuState_.aliveEnemies = zombies_.aliveCount();
+    menuState_.monsterCap = options_.monsterCap;
+    menuState_.spawnInterval = options_.spawnInterval;
     menuState_.health = health_;
     menuState_.elapsed = simTime_;
 }
@@ -568,26 +678,27 @@ void GameApp::UpdateFixed(float dt, const CharacterIntent& intent) {
         swimSfxClock_ = 0.0f;
     }
 
-    const int oldKills = zombies_.killCount();
     const SlashHit hit = slash_ ? slash_->Update(dt, zombies_, world_) : SlashHit{};
     if (hit.enemy || hit.target) audio_.Play(Sound::Hit);
-    if (zombies_.killCount() > oldKills) audio_.Play(Sound::EnemyDown);
+    const int kills = zombies_.killCount();
+    if (kills > lastExperienceKillCount_) {
+        experience_ += 10 * (kills - lastExperienceKillCount_);
+        lastExperienceKillCount_ = kills;
+        audio_.Play(Sound::EnemyDown);
+    }
     if (hit.target) std::fprintf(stderr, "[game] target hit %d\n", world_.hitCount());
     zombies_.Update(world_, character_, dt, simTime_);
     world_.Update(dt, simTime_);
-    if (zombies_.totalCount() > 0 && zombies_.aliveCount() == 0 && nextWaveIn_ < 0.0f) {
-        nextWaveIn_ = 3.0f;
-        audio_.Play(Sound::Victory);
-        std::fprintf(stderr, "[game] wave %d cleared; next wave in 3s\n", wave_);
-    }
-    if (nextWaveIn_ >= 0.0f) {
-        nextWaveIn_ -= dt;
-        if (nextWaveIn_ <= 0.0f) {
-            ++wave_;
-            zombies_.StartWave(options_.seed + static_cast<std::uint32_t>(wave_) * 0x9e3779b9u);
-            nextWaveIn_ = -1.0f;
-            std::fprintf(stderr, "[game] wave %d incoming (%d total kills)\n",
-                         wave_, zombies_.killCount());
+    zombies_.DespawnFar(character_.position(), options_.spawnRadius * 3.0f);
+    spawnCooldown_ = std::max(0.0f, spawnCooldown_ - dt);
+    if (zombies_.aliveCount() < MonsterCapForXP() && spawnCooldown_ <= 0.0f) {
+        const std::uint32_t spawnSeed = options_.seed + spawnSerial_++ * 0x9e3779b9u;
+        const bool spawned = zombies_.SpawnOne(world_, character_.position(), spawnSeed,
+                                               options_.spawnRadius);
+        spawnCooldown_ = spawned ? options_.spawnInterval : 0.5f;
+        if (spawned && std::getenv("GLDX_GAME_TRACE")) {
+            std::fprintf(stderr, "[trace] xp=%d alive=%d cap=%d next=%.2fs\n",
+                         experience_, zombies_.aliveCount(), MonsterCapForXP(), spawnCooldown_);
         }
     }
 }
@@ -718,6 +829,8 @@ void GameApp::OnFrame(gldx::win::FrameInfo& info) {
     const double targetTime = options_.freezeAt > 0.0
         ? std::min(elapsed, options_.freezeAt) : elapsed;
 
+    // Stream terrain around the player before fixed-step collision and combat.
+    world_.SetFocus({character_.position().x, character_.position().z});
     // Compute the real orbit eye/target before any fixed-step attack. Rendering
     // updates it again after simulation below.
     UpdateCamera(info.fbWidth, info.fbHeight);
@@ -735,8 +848,10 @@ void GameApp::OnFrame(gldx::win::FrameInfo& info) {
     }
     if (menu_.screen() != Screen::Playing) input_.ClearActionEdges();
 
+    world_.SetFocus({character_.position().x, character_.position().z});
     UpdateCamera(info.fbWidth, info.fbHeight);
     UpdateEnvironment();
+    water_->SetFocus(world_.terrain(), {character_.position().x, character_.position().z});
     water_->SetTime(simTime_);
     water_->SetEnabled(options_.water);
     if (deferred_) deferred_->SetSsaoEnabled(options_.ssao);
@@ -796,9 +911,9 @@ void GameApp::OnFrame(gldx::win::FrameInfo& info) {
     telemetry_.hits = world_.hitCount();
     telemetry_.health = health_;
     telemetry_.kills = zombies_.killCount();
-    telemetry_.totalEnemies = zombies_.totalCount();
-    telemetry_.wave = wave_;
-    telemetry_.nextWaveIn = nextWaveIn_;
+    telemetry_.experience = experience_;
+    telemetry_.aliveEnemies = zombies_.aliveCount();
+    telemetry_.monsterCap = MonsterCapForXP();
     telemetry_.damageFlash = damageFlash_;
     telemetry_.grounded = character_.grounded();
     telemetry_.swimming = character_.swimming();

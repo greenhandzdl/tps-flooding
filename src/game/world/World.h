@@ -29,6 +29,9 @@ enum class LampMode { Off, Dusk, Night };
 class World {
 public:
     bool Build(std::uint32_t seed, const gldx::Texture2D& placeholder);
+    // Called by the app on the render thread. Geometry is rebuilt only when
+    // the focus enters another 24 m chunk, not for ordinary per-frame motion.
+    void SetFocus(glm::vec2 focus);
     void Update(float dt, double time);
     void Reset();
     void BuildLamps();
@@ -63,7 +66,8 @@ private:
         float flash = 0.0f;
     };
 
-    void BuildVegetation(std::uint32_t seed);
+    void RebuildStreaming();
+    void BuildVegetation(glm::vec2 focus);
     void BuildTargets();
 
     Terrain terrain_;
@@ -78,8 +82,13 @@ private:
     gldx::InstancedMesh trees_;
     gldx::InstancedMesh rocks_;
     std::vector<Obstacle> obstacles_;
+    std::vector<Obstacle> fixedObstacles_;
     std::size_t treeCount_ = 0;
     std::size_t rockCount_ = 0;
+    std::uint32_t seed_ = 0;
+    glm::vec2 focus_{0.0f};
+    glm::ivec2 focusChunk_{0};
+    bool streamingReady_ = false;
 
     struct Lamp {
         gldx::SceneNode* pole = nullptr;
