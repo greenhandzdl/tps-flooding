@@ -16,6 +16,7 @@ public:
 private:
     const Character& character_;
     const ZombieManager& zombies_;
+    gldx::ShaderProgram program_;
     gldx::Texture2D blob_;
     gldx::Mesh quad_;
     bool ready_ = false;

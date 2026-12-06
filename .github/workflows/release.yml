@@ -260,13 +260,14 @@ jobs:
             else
               echo "display :99 unreachable; retrying through xvfb-run"
               xvfb-run -a -s "-screen 0 1280x720x24" env LIBGL_ALWAYS_SOFTWARE=1 \
-                "$EXE" --off hud --freeze-at 2 --snapshot "ci-logs/frame-$RUN_OS.png" \
+                timeout 180 "$EXE" --off hud --shadow-size 512 --render-scale 0.4 \
+                --freeze-at 2 --snapshot "ci-logs/frame-$RUN_OS.png" \
                 --snap-at 3 --quit-after 4 > "$LOG" 2>&1
               STATUS=$?
             fi
             kill $XVFB_PID 2>/dev/null || true
           else
-            "$EXE" --off hud --freeze-at 2 --snapshot "ci-logs/frame-$RUN_OS.png" \
+            timeout 180 "$EXE" --off hud --freeze-at 2 --snapshot "ci-logs/frame-$RUN_OS.png" \
               --snap-at 3 --quit-after 4 > "$LOG" 2>&1
             STATUS=$?
           fi
