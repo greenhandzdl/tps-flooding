@@ -279,8 +279,8 @@ jobs:
             # 使 60 秒真实运行在 CI 上可行。
             DISPLAY=:99 LIBGL_ALWAYS_SOFTWARE=1 GALLIUM_DRIVER=llvmpipe \
               timeout 900 "$EXE" --off shadows --off ssao --off bloom --off water \
-              --monster-cap 0 --action idle --quit-after 60 \
-              --render-scale 0.15 --shadow-size 256 \
+              --monster-cap 1 --action idle --quit-after 60 \
+              --render-scale 0.5 --shadow-size 512 \
               --snapshot "ci-logs/minute-$RUN_OS.png" --snap-at 55 > "$LOG" 2>&1
             STATUS=$?
             kill $XVFB_PID 2>/dev/null || true
