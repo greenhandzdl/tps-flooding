@@ -26,6 +26,7 @@ import gldxcli;
 #include "game/render/DeferredScenePass.h"
 #include "game/render/ScenePass.h"
 #include "game/render/WorldShadowPass.h"
+#include "game/render/ContactShadowPass.h"
 #include "game/map/MapWindow.h"
 #include "game/render/SlashEffect.h"
 #include "game/ui/MenuPass.h"
@@ -238,6 +239,7 @@ GameApp::GameApp(gldx::win::Window& window, GameOptions options)
         renderer_.AddPass(std::make_unique<WorldPass>(world_));
     }
     renderer_.AddPass(std::make_unique<gldx::SkyboxPass>());
+    renderer_.AddPass(std::make_unique<ContactShadowPass>(character_, zombies_));
     auto characterPass = std::make_unique<CharacterPass>(character_, shading_);
     characterPass->SetHybrid(options_.pipeline == RenderPipeline::Hybrid);
     if (!characterPass->ready()) valid_ = false;
@@ -818,9 +820,11 @@ void GameApp::UpdateEnvironment() {
             break;
         case SceneTime::Night:
             lightSetup_.sun.direction = glm::normalize(glm::vec3(-0.25f, -0.85f, 0.15f));
-            lightSetup_.sun.color = glm::vec3(0.38f, 0.52f, 0.95f);
-            lightSetup_.sun.intensity = 0.55f;
-            lightSetup_.ambient = glm::vec3(0.05f, 0.07f, 0.18f);
+            // A brighter cool key light keeps the moon shadow readable at
+            // night; the street lamps add the warm fill on top of it.
+            lightSetup_.sun.color = glm::vec3(0.46f, 0.60f, 0.98f);
+            lightSetup_.sun.intensity = 1.15f;
+            lightSetup_.ambient = glm::vec3(0.07f, 0.09f, 0.20f);
             lightSetup_.fogColor = glm::vec3(0.05f, 0.07f, 0.18f);
             lightSetup_.fogStart = 24.0f;
             lightSetup_.fogEnd = 92.0f;
@@ -925,6 +929,11 @@ void GameApp::OnFrame(gldx::win::FrameInfo& info) {
     frame.bloomIterations = 1;
     post_.SetAnimeStrength(options_.anime ? options_.animeStrength : 0.0f);
     post_.SetOutlineStrength(options_.outline ? options_.outlineStrength : 0.0f);
+    if (deferred_ && deferred_->ready()) {
+        post_.SetOutlineDepth(&deferred_->depthTexture());
+    } else {
+        post_.SetOutlineDepth(&post_.hdrDepth());
+    }
     frame.fbWidth = info.fbWidth;
     frame.fbHeight = info.fbHeight;
     frame.renderWidth = std::max(1, static_cast<int>(info.fbWidth * options_.renderScale));

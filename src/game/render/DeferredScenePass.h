@@ -13,6 +13,7 @@ public:
     void Execute(gldx::RenderFrame& frame) override;
     void SetSsaoEnabled(bool enabled) noexcept { ssaoEnabled_ = enabled; }
     [[nodiscard]] bool ready() const noexcept { return ready_; }
+    [[nodiscard]] const gldx::RenderTexture& depthTexture() const noexcept { return depth_; }
 
 private:
     void Resize(int width, int height);

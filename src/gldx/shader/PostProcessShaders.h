@@ -82,6 +82,8 @@ uniform float     uExposure;
 uniform float     uAnimeStrength;
 uniform float     uOutlineStrength;
 uniform vec2      uSceneTexel;
+uniform sampler2D uSceneDepth;
+uniform float     uUseDepthEdge;
 
 float Luma(vec3 color) {
     return dot(color, vec3(0.2126, 0.7152, 0.0722));
@@ -117,10 +119,29 @@ void main() {
         float l3 = Luma(texture(uScene, vUV + vec2(-t.x, -t.y)).rgb);
         float diff = max(max(abs(centerLuma - l0), abs(centerLuma - l1)),
                          max(abs(centerLuma - l2), abs(centerLuma - l3)));
-        // A wide response band keeps both strong silhouettes and gentle
-        // terrain ridges visible; the ink colour is applied after tonemapping
-        // so the line stays crisp instead of being washed out by ACES.
-        ink = smoothstep(0.035, 0.22, diff) * clamp(uOutlineStrength, 0.0, 1.0);
+        // Two-scale response: a narrow core for the drawn contour plus a wide,
+        // faint halo that fades out gradually instead of ending on a hard edge.
+        float core = smoothstep(0.045, 0.16, diff);
+        float halo = smoothstep(0.012, 0.13, diff);
+        ink = (core * 0.62 + halo * 0.38) * clamp(uOutlineStrength, 0.0, 1.0);
+
+        // Depth discontinuities catch silhouettes that share the background
+        // colour, such as tree canopies against the forest behind them.
+        if (uUseDepthEdge > 0.5) {
+            float d0 = texture(uSceneDepth, vUV).r;
+            float d1 = texture(uSceneDepth, vUV + vec2( t.x, 0.0)).r;
+            float d2 = texture(uSceneDepth, vUV - vec2( t.x, 0.0)).r;
+            float d3 = texture(uSceneDepth, vUV + vec2(0.0,  t.y)).r;
+            float d4 = texture(uSceneDepth, vUV - vec2(0.0,  t.y)).r;
+            float width = max(fwidth(d0), 1.0e-6);
+            float depthEdge = max(max(abs(d0 - d1), abs(d0 - d2)),
+                                 max(abs(d0 - d3), abs(d0 - d4))) / width;
+            // Gradient fade: full strength right on the silhouette, fading
+            // smoothly over the next couple of pixels.
+            float depthInk = smoothstep(1.1, 5.0, depthEdge) * 0.85
+                           + smoothstep(0.6, 1.6, depthEdge) * 0.15;
+            ink = max(ink, depthInk * clamp(uOutlineStrength, 0.0, 1.0));
+        }
     }
 
     color += texture(uBloom, vUV).rgb * uBloomStrength;

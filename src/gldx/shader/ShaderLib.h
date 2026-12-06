@@ -169,17 +169,17 @@ float ShadowFactor(vec3 worldPos, vec3 N, vec3 L) {
     if (uUseShadow != 1) return 1.0;
     float viewDepth = length(worldPos - cameraPos.xyz);
     float layer = CascadeLayer(viewDepth);
-    vec4 lp = lightMat[int(layer)] * vec4(worldPos + N * 0.004, 1.0);
+    vec4 lp = lightMat[int(layer)] * vec4(worldPos + N * 0.006, 1.0);
     vec3 proj = lp.xyz / lp.w * 0.5 + 0.5;
     if (proj.z > 1.0) return 1.0;
     // 3x3 PCF: for sampler2DArrayShadow texture() takes vec4(s, t, layer, ref).
     ivec3 sz = textureSize(uShadowMap, 0);
     vec2 texel = 1.0 / vec2(sz.xy);
-    float bias = max(0.0035 * (1.0 - dot(N, L)), 0.0012);
+    float bias = max(0.0016 * (1.0 - dot(N, L)), 0.0005);
     float s = 0.0;
     for (int x = -1; x <= 1; ++x)
       for (int y = -1; y <= 1; ++y)
-        s += texture(uShadowMap, vec4(proj.xy + vec2(x, y) * texel * 1.5, layer, proj.z - bias));
+        s += texture(uShadowMap, vec4(proj.xy + vec2(x, y) * texel * 0.85, layer, proj.z - bias));
     return s / 9.0;
 }
 )GLSL") + kToonLighting + kLightFalloff + R"GLSL(
@@ -340,16 +340,16 @@ float StyleShadow(vec3 worldPos, vec3 N, vec3 L) {
     if (viewDepth < cascadeSplits.x) layer = 0.0;
     else if (viewDepth < cascadeSplits.y) layer = 1.0;
     else if (viewDepth < cascadeSplits.z) layer = 2.0;
-    vec4 lp = lightMat[int(layer)] * vec4(worldPos + N * 0.004, 1.0);
+    vec4 lp = lightMat[int(layer)] * vec4(worldPos + N * 0.006, 1.0);
     vec3 proj = lp.xyz / lp.w * 0.5 + 0.5;
     if (proj.z > 1.0) return 1.0;
     ivec3 sz = textureSize(uShadowMap, 0);
     vec2 texel = 1.0 / vec2(sz.xy);
-    float bias = max(0.0035 * (1.0 - dot(N, L)), 0.0012);
+    float bias = max(0.0016 * (1.0 - dot(N, L)), 0.0005);
     float s = 0.0;
     for (int x = -1; x <= 1; ++x)
       for (int y = -1; y <= 1; ++y)
-        s += texture(uShadowMap, vec4(proj.xy + vec2(x, y) * texel * 1.5, layer, proj.z - bias));
+        s += texture(uShadowMap, vec4(proj.xy + vec2(x, y) * texel * 0.85, layer, proj.z - bias));
     return s / 9.0;
 }
 )GLSL";

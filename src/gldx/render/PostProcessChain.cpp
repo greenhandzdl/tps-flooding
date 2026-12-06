@@ -233,12 +233,20 @@ void PostProcessChain::CompositeToLdr() {
     bloomA_.Bind(1);
     composite_.Set("uScene", 0);
     composite_.Set("uBloom", 1);
+    composite_.Set("uSceneDepth", 2);
     composite_.Set("uBloomStrength", bloomStrength_);
     composite_.Set("uExposure", exposure_);
     composite_.Set("uAnimeStrength", animeStrength_);
     composite_.Set("uOutlineStrength", outlineStrength_);
     composite_.Set("uSceneTexel", glm::vec2(1.0f / static_cast<float>(width_),
                                            1.0f / static_cast<float>(height_)));
+    if (outlineDepth_) {
+        composite_.Set("uSceneDepth", 2);
+        composite_.Set("uUseDepthEdge", 1.0f);
+        outlineDepth_->Bind(2);
+    } else {
+        composite_.Set("uUseDepthEdge", 0.0f);
+    }
     DrawFullscreen();
 
     ShaderProgram::Unuse();

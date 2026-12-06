@@ -51,6 +51,11 @@ public:
 
     // HDR + bloom -> exposure -> ACES -> gamma, into the owned RGBA8 target.
     void CompositeToLdr();
+    // Optional depth source for silhouette outlines. The chain owns the HDR
+    // depth in Forward mode; Hybrid supplies its G-buffer depth instead.
+    void SetOutlineDepth(const RenderTexture* depth) { outlineDepth_ = depth; }
+    [[nodiscard]] const RenderTexture* outlineDepth() const noexcept { return outlineDepth_; }
+    [[nodiscard]] const RenderTexture& hdrDepth() const noexcept { return hdrDepth_; }
 
     // LDR -> default framebuffer. FXAA runs in display/gamma space; false is a
     // plain copy. Neither path samples from the default framebuffer.
@@ -102,6 +107,7 @@ private:
     float exposure_ = 1.0f;
     float animeStrength_ = 0.0f;
     float outlineStrength_ = 0.0f;
+    const RenderTexture* outlineDepth_ = nullptr;
     float bloomStrength_ = 0.4f;
     float bloomThreshold_ = 1.0f;
     float bloomSoftKnee_ = 0.5f;
