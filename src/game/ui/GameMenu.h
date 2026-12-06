@@ -35,6 +35,7 @@ enum class MenuAction {
     SetRegenCapText,
     SetSpawnIntervalText,
     SetMonsterCapText,
+    CycleShadowQuality,
     ToggleVitals,
     ToggleDebug,
     MasterDown,
@@ -64,6 +65,7 @@ struct MenuVisualState {
     bool showVitals = true;
     bool showDebug = false;
     int shading = 0;
+    int shadowQuality = 1;   // 0 = 锐利, 1 = 标准, 2 = 柔和
     float renderScale = 0.70f;
     int scene = 0;
     int weather = 0;

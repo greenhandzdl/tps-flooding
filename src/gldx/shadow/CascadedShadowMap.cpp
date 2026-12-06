@@ -135,6 +135,7 @@ void CascadedShadowMap::Update(const Camera& camera, const glm::vec3& sunDirecti
         }
         data_.cascadeSplits[i] = dFar;
         data_.params.y = texelSize;
+        data_.cascadeTexel[i] = texelSize;
     }
 
     (void)eye;
@@ -199,6 +200,8 @@ void CascadedShadowMap::EndCascade() {
 }
 
 void CascadedShadowMap::Upload() {
+    data_.params.z = qualityRadius_;
+    data_.params.w = qualityBias_;
     RenderContext::AssertRenderThread("CascadedShadowMap::Upload");
     if (std::getenv("GLDX_SHADOW_TRACE")) {
         static bool dumped = false;

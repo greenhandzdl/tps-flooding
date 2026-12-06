@@ -40,7 +40,7 @@ int main(int argc, char** argv) {
          "bloom-strength", "bloom-threshold", "pipeline", "msaa",
          "regen-rate", "regen-cap", "regen-delay", "render-scale", "shadow-size",
          "monster-cap", "spawn-interval", "spawn-radius",
-         "scene", "weather", "anime-strength"},
+         "scene", "weather", "anime-strength", "shadow-quality"},
         "IslandRoam");
     if (flags.hasError()) {
         std::fprintf(stderr, "IslandRoam: invalid command line\n");
@@ -59,6 +59,7 @@ int main(int argc, char** argv) {
         std::printf("  --monster-cap N --spawn-interval seconds --spawn-radius meters\n");
         std::printf("  --off anime / --anime-strength 0..1\n");
         std::printf("  --self-test  run headless asset/terrain validation and exit\n");
+        std::printf("  --shadow-quality sharp|standard|soft  shadow filtering preset\n");
         return 0;
     }
 
@@ -121,6 +122,14 @@ int main(int argc, char** argv) {
         options.weather = game::WeatherType::Snow;
     } else {
         std::fprintf(stderr, "unknown --weather (expected clear, rain or snow)\n");
+        return 2;
+    }
+    if (const std::string quality = flags.string("shadow-quality", "standard"); quality == "sharp") {
+        options.shadowQuality = game::ShadowQuality::Sharp;
+    } else if (quality == "soft") {
+        options.shadowQuality = game::ShadowQuality::Soft;
+    } else if (quality != "standard") {
+        std::fprintf(stderr, "unknown --shadow-quality (expected sharp, standard or soft)\n");
         return 2;
     }
     options.shadowResolution = flags.integer("shadow-size", options.shadowResolution);

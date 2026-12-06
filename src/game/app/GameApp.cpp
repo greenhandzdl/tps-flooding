@@ -26,6 +26,7 @@ import gldxcli;
 #include "game/render/DeferredScenePass.h"
 #include "game/render/ScenePass.h"
 #include "game/render/WorldShadowPass.h"
+#include "game/render/ShadowQuality.h"
 #include "game/render/ContactShadowPass.h"
 #include "game/map/MapWindow.h"
 #include "game/render/SlashEffect.h"
@@ -148,8 +149,11 @@ GameApp::GameApp(gldx::win::Window& window, GameOptions options)
     lightSetup_.fogEnd = 118.0f;
 
     renderer_.Init();
+    shadowQuality_ = options_.shadowQuality;
     if (options_.shadows) {
-        shadowMap_.Init(options_.shadowResolution);
+        const ShadowQualityPreset preset = ShadowPreset(shadowQuality_);
+        shadowMap_.Init(preset.resolution);
+        ApplyShadowQuality(shadowQuality_);
         auto depth = gldx::ShaderProgram::CreateFromSource(
             gldx::shaders::kDepthVertex, gldx::shaders::kDepthFragment);
         if (!depth) {
@@ -284,6 +288,20 @@ GameApp::GameApp(gldx::win::Window& window, GameOptions options)
 GameApp::~GameApp() {
     window_.OnFrame({});
     audio_.Shutdown();
+}
+
+void GameApp::ApplyShadowQuality(ShadowQuality quality) {
+    const ShadowQualityPreset preset = ShadowPreset(quality);
+    shadowMap_.SetQuality(preset.penumbra, preset.biasScale);
+    std::fprintf(stderr, "[game] shadow quality=%s penumbra=%.3fm bias=%.2f res=%d\n",
+                 ShadowQualityName(quality), preset.penumbra, preset.biasScale,
+                 preset.resolution);
+    // A different resolution needs a new depth array, so rebuild it once.
+    if (options_.shadows && shadowMap_.valid() &&
+        shadowMap_.resolution() != preset.resolution) {
+        shadowMap_.Init(preset.resolution);
+        std::fprintf(stderr, "[game] shadow map resolution = %d\n", preset.resolution);
+    }
 }
 
 void GameApp::ToggleMap() {
@@ -466,6 +484,14 @@ void GameApp::HandleMenuAction(MenuAction action) {
             options_.renderScale = levels[(index + 1) % 4];
             break;
         }
+        case MenuAction::CycleShadowQuality: {
+            shadowQuality_ = static_cast<ShadowQuality>(
+                (static_cast<int>(shadowQuality_) + 1) % 3);
+            ApplyShadowQuality(shadowQuality_);
+            std::fprintf(stderr, "[game] shadow quality = %s\n",
+                         ShadowQualityName(shadowQuality_));
+            break;
+        }
         case MenuAction::CycleShading: {
             const int next = (ShadingIndex(globalShading_) + 1) % 3;
             globalShading_ = static_cast<ShadingMode>(next);
@@ -640,6 +666,7 @@ void GameApp::UpdateMenuState() {
     menuState_.showVitals = input_.showVitals;
     menuState_.showDebug = input_.showDebug;
     menuState_.shading = ShadingIndex(globalShading_);
+    menuState_.shadowQuality = static_cast<int>(shadowQuality_);
     menuState_.renderScale = options_.renderScale;
     menuState_.scene = static_cast<int>(scene_);
     menuState_.weather = static_cast<int>(weatherType_);

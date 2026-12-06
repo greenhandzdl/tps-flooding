@@ -28,6 +28,46 @@ float LightFalloff(float distance, float range) {
 }
 )GLSL";
 
+// Shadow sampling shared by the game's world / instance shaders. The engine's
+// ShaderLib copy is used by the character and zombie paths; the game keeps its
+// own shader copies, so the same block and PCF kernel are repeated here.
+inline constexpr const char* kShadowBlock = R"GLSL(
+layout(std140) uniform ShadowBlock {
+    mat4 lightMat[4];
+    vec4 cascadeSplits;
+    vec4 shadowParams;
+    vec4 cascadeTexel;   // world size of one shadow texel per cascade   // x = cascade count, z = PCF radius, w = bias scale
+};
+uniform sampler2DArrayShadow uShadowMap;
+uniform int uUseShadow;
+float GameShadowFactor(vec3 worldPos, vec3 N, vec3 L) {
+    if (uUseShadow != 1) return 1.0;
+    float viewDepth = length(worldPos - cameraPos.xyz);
+    float layer = 3.0;
+    if (viewDepth < cascadeSplits.x) layer = 0.0;
+    else if (viewDepth < cascadeSplits.y) layer = 1.0;
+    else if (viewDepth < cascadeSplits.z) layer = 2.0;
+    vec4 lp = lightMat[int(layer)] * vec4(worldPos + N * 0.006, 1.0);
+    vec3 proj = lp.xyz / lp.w * 0.5 + 0.5;
+    if (proj.z > 1.0) return 1.0;
+    ivec3 sz = textureSize(uShadowMap, 0);
+    vec2 texel = 1.0 / vec2(sz.xy);
+    // The penumbra width is given in metres, so it stays visually the same
+    // across cascades and resolutions. Convert it to texels for this layer.
+    float texelWorld = cascadeTexel[int(layer)];
+    float radius = shadowParams.z > 0.0
+        ? clamp(shadowParams.z / max(texelWorld, 1.0e-5), 0.25, 64.0)
+        : 0.85;
+    float biasScale = shadowParams.w > 0.0 ? shadowParams.w : 1.0;
+    float bias = max(0.0016 * biasScale * (1.0 - dot(N, L)), 0.0005 * biasScale);
+    float s = 0.0;
+    for (int x = -1; x <= 1; ++x)
+      for (int y = -1; y <= 1; ++y)
+        s += texture(uShadowMap, vec4(proj.xy + vec2(x, y) * texel * radius, layer, proj.z - bias));
+    return s / 9.0;
+}
+)GLSL";
+
 // True metallic/roughness Cook-Torrance direct lighting for instanced draws.
 // The template's kInstancedFragment is Blinn-Phong and is used separately.
 inline const std::string kInstancePbrFragment = std::string(R"GLSL(#version 410 core
@@ -36,7 +76,7 @@ in vec3 vNormal;
 in vec4 vColor;
 out vec4 FragColor;
 uniform vec3 uEmission;
-)GLSL") + kLightingBlock + R"GLSL(
+)GLSL") + kLightingBlock + kShadowBlock + R"GLSL(
 const float PI = 3.14159265359;
 float D_GGX(float NoH, float a) {
     float a2 = a * a;
@@ -65,8 +105,9 @@ void main() {
     vec3 F = F_Schlick(max(dot(H, V), 0.0), vec3(0.04));
     vec3 spec = D_GGX(max(dot(N, H), 0.0), a) * V_Smith(NoV, NoL, a) * F;
     vec3 diffuse = albedo * (1.0 - F) / PI;
+    float shadow = GameShadowFactor(vWorldPos, N, L);
     vec3 color = ambientTint.rgb * albedo
-               + (diffuse + spec) * dirColor.rgb * dirColor.w * NoL;
+               + (diffuse + spec) * dirColor.rgb * dirColor.w * NoL * shadow;
     for (int i = 0; i < pointCount.x; ++i) {
         vec3 d = points[i].posRange.xyz - vWorldPos;
         float dist = length(d);
@@ -90,14 +131,15 @@ in vec3 vNormal;
 in vec4 vColor;
 out vec4 FragColor;
 uniform vec3 uEmission;
-)GLSL") + kLightingBlock + gldx::shaders::kToonLighting + R"GLSL(
+)GLSL") + kLightingBlock + kShadowBlock + gldx::shaders::kToonLighting + R"GLSL(
 void main() {
     vec3 N = normalize(vNormal);
     vec3 V = normalize(cameraPos.xyz - vWorldPos);
     vec3 L = normalize(-dirDirection.xyz);
     float NoL = max(dot(N, L), 0.0);
     vec3 albedo = ToonSaturate(vColor.rgb, 1.16);
-    vec3 color = ToonCoolTint(albedo, NoL) * (ambientTint.rgb + dirColor.rgb * dirColor.w * 0.42);
+    float shadow = GameShadowFactor(vWorldPos, N, L);
+    vec3 color = ToonCoolTint(albedo, NoL) * (ambientTint.rgb + dirColor.rgb * dirColor.w * 0.42 * shadow);
     color += ambientTint.rgb * albedo * 0.22;
     float rim = pow(1.0 - max(dot(N, V), 0.0), 3.0);
     color += rim * 0.025 * dirColor.rgb * dirColor.w * albedo;
@@ -111,7 +153,7 @@ in vec3 vNormal;
 in vec4 vColor;
 out vec4 FragColor;
 uniform vec3 uEmission;
-)GLSL") + kLightingBlock + gldx::shaders::kToonLighting + R"GLSL(
+)GLSL") + kLightingBlock + kShadowBlock + gldx::shaders::kToonLighting + R"GLSL(
 void main() {
     vec3 N = normalize(vNormal);
     vec3 V = normalize(cameraPos.xyz - vWorldPos);
@@ -120,7 +162,8 @@ void main() {
     float NoL = max(dot(N, L), 0.0);
     float spec = ToonSpecular(N, H, NoL);
     vec3 albedo = ToonSaturate(vColor.rgb, 1.14);
-    vec3 sun = dirColor.rgb * dirColor.w;
+    float shadow = GameShadowFactor(vWorldPos, N, L);
+    vec3 sun = dirColor.rgb * dirColor.w * shadow;
     vec3 color = ambientTint.rgb * albedo
                + (ToonTint(albedo, NoL) * NoL / 3.14159265359 + spec) * sun;
     for (int i = 0; i < pointCount.x; ++i) {

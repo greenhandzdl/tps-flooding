@@ -1,6 +1,7 @@
 #pragma once
 
 #include "game/render/Shading.h"
+#include "game/render/ShadowQuality.h"
 #include "game/app/GameHud.h"
 #include "game/app/Input.h"
 #include "game/audio/AudioManager.h"
@@ -48,6 +49,7 @@ struct GameOptions {
     bool anime = true;
     float animeStrength = 0.35f;
     bool outline = true;
+    ShadowQuality shadowQuality = ShadowQuality::Standard;
     float outlineStrength = 0.55f;
     float bloomStrength = 0.25f;
     float bloomThreshold = 1.0f;
@@ -85,6 +87,7 @@ private:
     void UpdateMenuState();
     void UpdateEnvironment();
     [[nodiscard]] const char* EnvironmentMusic() const noexcept;
+    void ApplyShadowQuality(ShadowQuality quality);
     void ToggleMap();
     void CloseMap();
     void TeleportToAnchor(glm::vec2 anchor);
@@ -95,6 +98,7 @@ private:
     Input input_;
     ShadingState shading_;
     ShadingMode globalShading_ = ShadingMode::Pbr;
+    ShadowQuality shadowQuality_ = ShadowQuality::Standard;
     bool valid_ = true;
 
     gldx::Renderer renderer_;

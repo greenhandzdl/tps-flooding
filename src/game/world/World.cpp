@@ -167,6 +167,8 @@ bool World::Build(std::uint32_t seed, const gldx::Texture2D& placeholder) {
         instancePrograms_[static_cast<std::size_t>(index)]->Use();
         instancePrograms_[static_cast<std::size_t>(index)]->SetBlockBinding(
             "LightingBlock", gldx::LightBuffer::kBinding);
+        instancePrograms_[static_cast<std::size_t>(index)]->SetBlockBinding(
+            "ShadowBlock", gldx::CascadedShadowMap::kShadowBinding);
         return true;
     };
     if (!compile(0, shaders::kInstancePbrFragment, "PBR")
@@ -732,6 +734,15 @@ void World::DrawInstances(gldx::RenderFrame& frame) const {
     glDisable(GL_BLEND);
     glEnable(GL_CULL_FACE);
     if (frame.lights) frame.lights->Bind();
+    // The shadow map must be bound and the block enabled, otherwise the
+    // fragment shader samples an unbound sampler and the sun term is never
+    // attenuated by the cascaded depth.
+    const bool useShadow = frame.shadow.enabled && frame.shadow.map &&
+                           frame.shadow.map->valid();
+    if (useShadow) {
+        frame.shadow.map->BindUniform();
+        frame.shadow.map->Bind(gldx::texunit::shadowArray);
+    }
 
     auto draw = [&](const gldx::InstancedMesh& mesh, ShadingObject object,
                     const glm::vec3& emission = glm::vec3(0.0f)) {
@@ -742,6 +753,10 @@ void World::DrawInstances(gldx::RenderFrame& frame) const {
         slot->Use();
         slot->Set("uViewProj", frame.viewProj);
         slot->Set("uEmission", emission);
+        slot->Set("uUseShadow", useShadow ? 1 : 0);
+        // The sampler uniform must name the unit the depth array is bound to,
+        // otherwise it defaults to unit 0 and samples an unrelated texture.
+        slot->Set("uShadowMap", static_cast<int>(gldx::texunit::shadowArray));
         mesh.Draw();
     };
     draw(trees_, ShadingObject::Trees);

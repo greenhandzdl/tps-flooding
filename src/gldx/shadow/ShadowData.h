@@ -22,6 +22,8 @@ struct alignas(16) ShadowBlockGpu {
     std::array<glm::mat4, kCascadeCount> lightMat{};  // world -> light-clip
     glm::vec4 cascadeSplits{0.0f};                     // view-space far distance per cascade
     glm::vec4 params{0.0f};                            // x = cascade count, y = texel size
+    // z = penumbra width in metres, w = depth bias scale (quality setting).
+    glm::vec4 cascadeTexel{0.0f};                      // world size of one texel per cascade
 };
 
 } // namespace gldx

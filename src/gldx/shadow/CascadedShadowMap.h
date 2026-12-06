@@ -49,6 +49,14 @@ public:
     // Upload the ShadowBlock UBO (call after all cascades are rendered).
     void Upload();
 
+    // Shadow filtering quality. A larger PCF radius softens the penumbra;
+    // the bias scale keeps a wide kernel from reintroducing shadow acne.
+    void SetQuality(float pcfRadius, float biasScale) noexcept {
+        qualityRadius_ = pcfRadius;
+        qualityBias_ = biasScale;
+    }
+    [[nodiscard]] float qualityRadius() const noexcept { return qualityRadius_; }
+
     // Bind the ShadowBlock UBO to its fixed point for the lighting pass.
     void BindUniform() const;
 
@@ -63,6 +71,8 @@ public:
 private:
     int resolution_ = 0;
     float lambda_ = 0.95f;   // log/linear blend for split placement
+    float qualityRadius_ = 0.85f;
+    float qualityBias_ = 1.0f;
 
     RenderTexture depthArray_;
     Framebuffer   fbo_;

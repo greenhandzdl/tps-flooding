@@ -79,7 +79,8 @@ layout(std140) uniform LightingBlock {
 layout(std140) uniform ShadowBlock {
     mat4 lightMat[4];
     vec4 cascadeSplits;
-    vec4 shadowParams;    // x = cascade count
+    vec4 shadowParams;
+    vec4 cascadeTexel;   // world size of one shadow texel per cascade    // x = cascade count
 };
 
 uniform sampler2D uAlbedo;
@@ -175,12 +176,20 @@ float ShadowFactor(vec3 worldPos, vec3 N, vec3 L) {
     // 3x3 PCF: for sampler2DArrayShadow texture() takes vec4(s, t, layer, ref).
     ivec3 sz = textureSize(uShadowMap, 0);
     vec2 texel = 1.0 / vec2(sz.xy);
-    float bias = max(0.0016 * (1.0 - dot(N, L)), 0.0005);
+    // shadowParams.z scales the PCF kernel (sharp <-> soft), shadowParams.w
+    // scales the depth bias so a wider kernel does not reintroduce acne.
+    // The penumbra width is given in metres, so it stays visually the same
+    // across cascades and resolutions. Convert it to texels for this layer.
+    float texelWorld = cascadeTexel[int(layer)];
+    float radius = shadowParams.z > 0.0
+        ? clamp(shadowParams.z / max(texelWorld, 1.0e-5), 0.25, 64.0)
+        : 0.85;
+    float biasScale = shadowParams.w > 0.0 ? shadowParams.w : 1.0;
+    float bias = max(0.0016 * biasScale * (1.0 - dot(N, L)), 0.0005 * biasScale);
     float s = 0.0;
     for (int x = -1; x <= 1; ++x)
       for (int y = -1; y <= 1; ++y)
-        s += texture(uShadowMap, vec4(proj.xy + vec2(x, y) * texel * 0.85, layer, proj.z - bias));
-    return s / 9.0;
+        s += texture(uShadowMap, vec4(proj.xy + vec2(x, y) * texel * radius, layer, proj.z - bias));
 }
 )GLSL") + kToonLighting + kLightFalloff + R"GLSL(
 void main() {
@@ -288,6 +297,7 @@ layout(std140) uniform ShadowBlock {
     mat4 lightMat[4];
     vec4 cascadeSplits;
     vec4 shadowParams;
+    vec4 cascadeTexel;   // world size of one shadow texel per cascade
 };
 uniform sampler2D uAlbedo;
 uniform sampler2D uMetalRough;
@@ -345,11 +355,16 @@ float StyleShadow(vec3 worldPos, vec3 N, vec3 L) {
     if (proj.z > 1.0) return 1.0;
     ivec3 sz = textureSize(uShadowMap, 0);
     vec2 texel = 1.0 / vec2(sz.xy);
-    float bias = max(0.0016 * (1.0 - dot(N, L)), 0.0005);
+    float texelWorld = cascadeTexel[int(layer)];
+    float radius = shadowParams.z > 0.0
+        ? clamp(shadowParams.z / max(texelWorld, 1.0e-5), 0.25, 64.0)
+        : 0.85;
+    float biasScale = shadowParams.w > 0.0 ? shadowParams.w : 1.0;
+    float bias = max(0.0016 * biasScale * (1.0 - dot(N, L)), 0.0005 * biasScale);
     float s = 0.0;
     for (int x = -1; x <= 1; ++x)
       for (int y = -1; y <= 1; ++y)
-        s += texture(uShadowMap, vec4(proj.xy + vec2(x, y) * texel * 0.85, layer, proj.z - bias));
+        s += texture(uShadowMap, vec4(proj.xy + vec2(x, y) * texel * radius, layer, proj.z - bias));
     return s / 9.0;
 }
 )GLSL";

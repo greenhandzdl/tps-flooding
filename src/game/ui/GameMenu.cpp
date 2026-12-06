@@ -136,6 +136,14 @@ const char* ShadingLabel(int mode) {
     }
 }
 
+const char* ShadowQualityLabel(int quality) {
+    switch (quality) {
+        case 0: return "锐利";
+        case 2: return "柔和";
+        default: return "标准";
+    }
+}
+
 std::string RegenRate(float value) {
     char text[40];
     std::snprintf(text, sizeof(text), "%.1f HP/s", Finite(value, 3.0f));
@@ -474,6 +482,8 @@ void GameMenu::Rebuild(float width, float height, const MenuVisualState& state) 
         AddToggle(Left(), "抗锯齿 FXAA", state.fxaa, MenuAction::ToggleFxaa);
         AddCommand(Left(), std::string("着色风格：") + ShadingLabel(state.shading),
                    MenuAction::CycleShading, EntryTone::Primary);
+        AddCommand(Left(), std::string("阴影质量：") + ShadowQualityLabel(state.shadowQuality),
+                   MenuAction::CycleShadowQuality, EntryTone::Primary);
         AddToggle(Left(), "梦幻色彩", state.anime, MenuAction::ToggleAnime);
         AddToggle(Left(), "轮廓线", state.outline, MenuAction::ToggleOutline);
         AddSlider(Left(), "场景分辨率", state.renderScale, 0.5f, 1.0f,
