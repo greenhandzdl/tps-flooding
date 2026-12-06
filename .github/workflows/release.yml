@@ -231,63 +231,70 @@ jobs:
           fi
           exit $STATUS
 
-      - name: Run windowed smoke test and capture logs
-        if: matrix.os != 'macos'
+      # ------------------------------------------------------------------
+      # 一分钟玩法验证：三端都真实运行约 60 秒并抓取完整日志。
+      # GLDX_MOVE 让角色持续行走，触发地形流送、碰撞、刷怪与音频；
+      # GLDX_GAME_TRACE / GLDX_AUDIO_TRACE / GLDX_PROFILE 记录这些事件。
+      # 该步骤位于打包之前，任何一端失败都会阻止发布。
+      # ------------------------------------------------------------------
+      - name: Run 60-second gameplay verification and capture logs
         shell: bash
         env:
           RUN_OS: ${{ matrix.os }}
+          GLDX_GAME_TRACE: "1"
+          GLDX_AUDIO_TRACE: "1"
+          GLDX_PROFILE: "1"
+          GLDX_MOVE: "1"
         run: |
           EXE="output/IslandRoam"
           if [ "$RUN_OS" = "windows" ]; then EXE="output/IslandRoam.exe"; fi
           mkdir -p ci-logs
-          LOG="ci-logs/run-$RUN_OS.log"
+          LOG="ci-logs/minute-$RUN_OS.log"
           set +e
+          START=$(date +%s)
           if [ "$RUN_OS" = "linux" ]; then
-            # Start Xvfb directly instead of through xvfb-run: the helper's
-            # xauth cookie is rejected by some runner images, so XOpenDisplay
-            # (and therefore glfwInit) fails before anything is rendered.
-            echo "Xvfb binary: $(command -v Xvfb || echo missing)"
-            Xvfb :99 -screen 0 1280x720x24 -nolisten tcp &
+            # 直接启动 Xvfb（xvfb-run 的 xauth cookie 在部分镜像上会被拒）。
+            Xvfb :99 -screen 0 1280x720x24 -nolisten tcp > ci-logs/xvfb.log 2>&1 &
             XVFB_PID=$!
             sleep 3
-            echo "Xvfb pid=$XVFB_PID alive=$(kill -0 $XVFB_PID 2>/dev/null && echo yes || echo no)"
-            if xdpyinfo -display :99 >/dev/null 2>&1; then
-              echo "display :99 is reachable"
-              DISPLAY=:99 LIBGL_ALWAYS_SOFTWARE=1 GALLIUM_DRIVER=llvmpipe \
-                "$EXE" --off hud --freeze-at 2 --snapshot "ci-logs/frame-$RUN_OS.png" \
-                --snap-at 3 --quit-after 4 > "$LOG" 2>&1
-              STATUS=$?
-            else
-              echo "display :99 unreachable; retrying through xvfb-run"
-              xvfb-run -a -s "-screen 0 1280x720x24" env LIBGL_ALWAYS_SOFTWARE=1 \
-                timeout 180 "$EXE" --off hud --shadow-size 512 --render-scale 0.4 \
-                --freeze-at 2 --snapshot "ci-logs/frame-$RUN_OS.png" \
-                --snap-at 3 --quit-after 4 > "$LOG" 2>&1
-              STATUS=$?
-            fi
+            # llvmpipe 为软件光栅化，降低分辨率与阴影图以控制单帧耗时。
+            DISPLAY=:99 LIBGL_ALWAYS_SOFTWARE=1 GALLIUM_DRIVER=llvmpipe \
+              timeout 170 "$EXE" --quit-after 60 --render-scale 0.5 --shadow-size 512 \
+              --snapshot "ci-logs/minute-$RUN_OS.png" --snap-at 55 > "$LOG" 2>&1
+            STATUS=$?
             kill $XVFB_PID 2>/dev/null || true
           else
-            timeout 180 "$EXE" --off hud --freeze-at 2 --snapshot "ci-logs/frame-$RUN_OS.png" \
-              --snap-at 3 --quit-after 4 > "$LOG" 2>&1
+            timeout 170 "$EXE" --quit-after 60 \
+              --snapshot "ci-logs/minute-$RUN_OS.png" --snap-at 55 > "$LOG" 2>&1
             STATUS=$?
           fi
+          END=$(date +%s)
           set -e
-          cat "$LOG"
-          # A runner without a display or OpenGL 4.1 driver cannot create a
-          # window at all. That is an environment limitation rather than a
-          # program fault, so report it and keep the mandatory --self-test as
-          # the pass/fail gate. Every other runtime marker stays fatal.
-          if grep -qE 'gldxwin: failed to (initialize GLFW|create window)' "$LOG"; then
-            echo "::warning::no OpenGL display available on $RUN_OS; windowed test skipped"
-            exit 0
+          ELAPSED=$((END-START))
+          echo "== $RUN_OS ran for ${ELAPSED}s (wall clock), exit=$STATUS =="
+          echo "== log lines: $(wc -l < "$LOG") =="
+          tail -30 "$LOG"
+          # 运行时间必须接近 60 秒，否则说明提前崩溃或被 timeout 强杀。
+          if [ $STATUS -ne 0 ]; then
+            echo "::error::$RUN_OS exited with $STATUS after ${ELAPSED}s"
+            exit $STATUS
           fi
-          if grep -qiE 'shader.*error|GL_INVALID|uncaught exception|segmentation fault|\[audio-win\].*error=' "$LOG"; then
-            echo "::error::runtime log contains a fatal marker on $RUN_OS"
+          if [ $ELAPSED -lt 55 ]; then
+            echo "::error::$RUN_OS only ran ${ELAPSED}s, expected about 60s of gameplay"
             exit 1
           fi
-          if [ $STATUS -ne 0 ]; then
-            echo "::error::runtime exited with $STATUS on $RUN_OS"
-            exit $STATUS
+          if grep -qE 'gldxwin: failed to (initialize GLFW|create window)' "$LOG"; then
+            echo "::error::$RUN_OS could not create an OpenGL window"
+            exit 1
+          fi
+          if grep -qiE 'shader.*error|GL_INVALID|uncaught exception|segmentation fault|\[audio-win\].*error=' "$LOG"; then
+            echo "::error::$RUN_OS log contains a fatal runtime marker"
+            exit 1
+          fi
+          # 必须留下 55 秒时的实帧截图，证明确实在持续渲染而非空转。
+          if [ ! -s "ci-logs/minute-$RUN_OS.png" ]; then
+            echo "::error::$RUN_OS produced no frame snapshot at 55s"
+            exit 1
           fi
 
       - name: Upload runtime logs
