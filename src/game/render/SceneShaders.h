@@ -38,7 +38,7 @@ layout(std140) uniform ShadowBlock {
     vec4 shadowParams;
     vec4 cascadeTexel;   // world size of one shadow texel per cascade   // x = cascade count, z = PCF radius, w = bias scale
 };
-uniform sampler2DArrayShadow uShadowMap;
+uniform sampler2DArray uShadowMap;
 uniform int uUseShadow;
 float GameShadowFactor(vec3 worldPos, vec3 N, vec3 L) {
     if (uUseShadow != 1) return 1.0;
@@ -47,23 +47,31 @@ float GameShadowFactor(vec3 worldPos, vec3 N, vec3 L) {
     if (viewDepth < cascadeSplits.x) layer = 0.0;
     else if (viewDepth < cascadeSplits.y) layer = 1.0;
     else if (viewDepth < cascadeSplits.z) layer = 2.0;
-    vec4 lp = lightMat[int(layer)] * vec4(worldPos + N * 0.006, 1.0);
+    float texelWorld = cascadeTexel[int(layer)];
+    vec4 lp = lightMat[int(layer)] * vec4(worldPos + N * texelWorld * 1.5, 1.0);
     vec3 proj = lp.xyz / lp.w * 0.5 + 0.5;
     if (proj.z > 1.0) return 1.0;
     ivec3 sz = textureSize(uShadowMap, 0);
     vec2 texel = 1.0 / vec2(sz.xy);
     // The penumbra width is given in metres, so it stays visually the same
     // across cascades and resolutions. Convert it to texels for this layer.
-    float texelWorld = cascadeTexel[int(layer)];
     float radius = shadowParams.z > 0.0
-        ? clamp(shadowParams.z / max(texelWorld, 1.0e-5), 0.25, 64.0)
+        ? clamp(shadowParams.z / max(texelWorld, 1.0e-5), 0.25, 12.0)
         : 0.85;
     float biasScale = shadowParams.w > 0.0 ? shadowParams.w : 1.0;
-    float bias = max(0.0016 * biasScale * (1.0 - dot(N, L)), 0.0005 * biasScale);
+    // Depth bias scales with the texel footprint too: the quantisation error
+    // of a coarse map is larger, so a fixed bias produces full-screen acne.
+    float bias = max(texelWorld * 0.08 * (1.0 - dot(N, L)), texelWorld * 0.02) * biasScale;
     float s = 0.0;
     for (int x = -1; x <= 1; ++x)
-      for (int y = -1; y <= 1; ++y)
-        s += texture(uShadowMap, vec4(proj.xy + vec2(x, y) * texel * radius, layer, proj.z - bias));
+      for (int y = -1; y <= 1; ++y) {
+        vec2 uv = proj.xy + vec2(x, y) * texel * radius;
+        // Samples outside the light frustum must count as lit: clamping them
+        // to the border texel would otherwise fabricate shadows everywhere.
+        if (uv.x < 0.0 || uv.x > 1.0 || uv.y < 0.0 || uv.y > 1.0) { s += 1.0; continue; }
+        float stored = textureLod(uShadowMap, vec3(uv, layer), 0.0).r;
+        s += (proj.z - bias <= stored) ? 1.0 : 0.0;
+      }
     return s / 9.0;
 }
 )GLSL";
@@ -106,7 +114,7 @@ void main() {
     vec3 spec = D_GGX(max(dot(N, H), 0.0), a) * V_Smith(NoV, NoL, a) * F;
     vec3 diffuse = albedo * (1.0 - F) / PI;
     float shadow = GameShadowFactor(vWorldPos, N, L);
-    vec3 color = ambientTint.rgb * albedo
+    vec3 color = ambientTint.rgb * albedo * mix(0.30, 1.0, shadow)
                + (diffuse + spec) * dirColor.rgb * dirColor.w * NoL * shadow;
     for (int i = 0; i < pointCount.x; ++i) {
         vec3 d = points[i].posRange.xyz - vWorldPos;
@@ -139,7 +147,7 @@ void main() {
     float NoL = max(dot(N, L), 0.0);
     vec3 albedo = ToonSaturate(vColor.rgb, 1.16);
     float shadow = GameShadowFactor(vWorldPos, N, L);
-    vec3 color = ToonCoolTint(albedo, NoL) * (ambientTint.rgb + dirColor.rgb * dirColor.w * 0.42 * shadow);
+    vec3 color = ToonCoolTint(albedo, NoL) * (ambientTint.rgb * mix(0.35, 1.0, shadow) + dirColor.rgb * dirColor.w * 0.42 * shadow);
     color += ambientTint.rgb * albedo * 0.22;
     float rim = pow(1.0 - max(dot(N, V), 0.0), 3.0);
     color += rim * 0.025 * dirColor.rgb * dirColor.w * albedo;
@@ -164,7 +172,7 @@ void main() {
     vec3 albedo = ToonSaturate(vColor.rgb, 1.14);
     float shadow = GameShadowFactor(vWorldPos, N, L);
     vec3 sun = dirColor.rgb * dirColor.w * shadow;
-    vec3 color = ambientTint.rgb * albedo
+    vec3 color = ambientTint.rgb * albedo * mix(0.35, 1.0, shadow)
                + (ToonTint(albedo, NoL) * NoL / 3.14159265359 + spec) * sun;
     for (int i = 0; i < pointCount.x; ++i) {
         vec3 d = points[i].posRange.xyz - vWorldPos;

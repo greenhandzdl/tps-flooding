@@ -87,7 +87,7 @@ uniform sampler2D uAlbedo;
 uniform sampler2D uMetalRough;   // G = roughness, B = metallic
 uniform sampler2D uAo;
 uniform sampler2D uNormal;       // tangent-space, sRGB off
-uniform sampler2DArrayShadow uShadowMap;
+uniform sampler2DArray uShadowMap;
 uniform samplerCube uIrradiance;
 uniform samplerCube uPrefilter;
 uniform sampler2D   uBrdfLut;
@@ -170,7 +170,11 @@ float ShadowFactor(vec3 worldPos, vec3 N, vec3 L) {
     if (uUseShadow != 1) return 1.0;
     float viewDepth = length(worldPos - cameraPos.xyz);
     float layer = CascadeLayer(viewDepth);
-    vec4 lp = lightMat[int(layer)] * vec4(worldPos + N * 0.006, 1.0);
+    // Normal offset must scale with the shadow texel size: a coarse map has a
+    // much larger depth quantisation error, and a fixed offset would leave the
+    // whole surface self-shadowed (acne) instead of only the silhouettes.
+    float texelWorld = cascadeTexel[int(layer)];
+    vec4 lp = lightMat[int(layer)] * vec4(worldPos + N * texelWorld * 1.5, 1.0);
     vec3 proj = lp.xyz / lp.w * 0.5 + 0.5;
     if (proj.z > 1.0) return 1.0;
     // 3x3 PCF: for sampler2DArrayShadow texture() takes vec4(s, t, layer, ref).
@@ -180,16 +184,24 @@ float ShadowFactor(vec3 worldPos, vec3 N, vec3 L) {
     // scales the depth bias so a wider kernel does not reintroduce acne.
     // The penumbra width is given in metres, so it stays visually the same
     // across cascades and resolutions. Convert it to texels for this layer.
-    float texelWorld = cascadeTexel[int(layer)];
     float radius = shadowParams.z > 0.0
-        ? clamp(shadowParams.z / max(texelWorld, 1.0e-5), 0.25, 64.0)
+        ? clamp(shadowParams.z / max(texelWorld, 1.0e-5), 0.25, 12.0)
         : 0.85;
     float biasScale = shadowParams.w > 0.0 ? shadowParams.w : 1.0;
-    float bias = max(0.0016 * biasScale * (1.0 - dot(N, L)), 0.0005 * biasScale);
+    // Depth bias scales with the texel footprint too: the quantisation error
+    // of a coarse map is larger, so a fixed bias produces full-screen acne.
+    float bias = max(texelWorld * 0.08 * (1.0 - dot(N, L)), texelWorld * 0.02) * biasScale;
     float s = 0.0;
     for (int x = -1; x <= 1; ++x)
-      for (int y = -1; y <= 1; ++y)
-        s += texture(uShadowMap, vec4(proj.xy + vec2(x, y) * texel * radius, layer, proj.z - bias));
+      for (int y = -1; y <= 1; ++y) {
+        vec2 uv = proj.xy + vec2(x, y) * texel * radius;
+        // Samples outside the light frustum must count as lit: clamping them
+        // to the border texel would otherwise fabricate shadows everywhere.
+        if (uv.x < 0.0 || uv.x > 1.0 || uv.y < 0.0 || uv.y > 1.0) { s += 1.0; continue; }
+        float stored = textureLod(uShadowMap, vec3(uv, layer), 0.0).r;
+        s += (proj.z - bias <= stored) ? 1.0 : 0.0;
+      }
+    return s / 9.0;
 }
 )GLSL") + kToonLighting + kLightFalloff + R"GLSL(
 void main() {
@@ -219,6 +231,7 @@ void main() {
     vec3 Lo = vec3(0.0);
 
     // Directional (sun).
+    float sunShadow = 1.0;
     {
         vec3 L = normalize(-dirDirection.xyz);
         vec3 H = normalize(V + L);
@@ -230,7 +243,8 @@ void main() {
         vec3 spec = (D * G * F) / max(4.0 * max(dot(N, V), 0.0) * NdotL + 1e-4, 1e-4);
         vec3 kD = (1.0 - F) * (1.0 - metallic);
         spec *= 1.6;   // restrained HDR highlight; rough ground should stay matte
-        Lo += (kD * albedo / PI + spec) * radiance * NdotL * ShadowFactor(vWorldPos, N, L);
+        sunShadow = ShadowFactor(vWorldPos, N, L);
+        Lo += (kD * albedo / PI + spec) * radiance * NdotL * sunShadow;
     }
 
     // Point lights.
@@ -268,7 +282,11 @@ void main() {
         ambient *= ao;
     }
 
-    vec3 color = ambient + Lo + uEmission;
+    // Ambient/IBL is not occluded by the shadow map, so without this term a
+    // fully shadowed surface stays almost as bright as a lit one and the
+    // shadow becomes invisible. Darken ambient in shadow to keep a readable
+    // penumbra contrast while preserving the environment's colour.
+    vec3 color = ambient * mix(0.30, 1.0, sunShadow) + Lo + uEmission;
     // Linear HDR output; exposure + ACES tone map + gamma live in the Phase 3
     // post-process composite (see PostProcessShaders.h / PostProcessChain).
     color = ApplyFog(color, vWorldPos);
@@ -303,7 +321,7 @@ uniform sampler2D uAlbedo;
 uniform sampler2D uMetalRough;
 uniform sampler2D uAo;
 uniform sampler2D uNormal;
-uniform sampler2DArrayShadow uShadowMap;
+uniform sampler2DArray uShadowMap;
 uniform int uHasAlbedo;
 uniform int uHasMetalRough;
 uniform int uHasNormal;
@@ -350,21 +368,29 @@ float StyleShadow(vec3 worldPos, vec3 N, vec3 L) {
     if (viewDepth < cascadeSplits.x) layer = 0.0;
     else if (viewDepth < cascadeSplits.y) layer = 1.0;
     else if (viewDepth < cascadeSplits.z) layer = 2.0;
-    vec4 lp = lightMat[int(layer)] * vec4(worldPos + N * 0.006, 1.0);
+    float texelWorld = cascadeTexel[int(layer)];
+    vec4 lp = lightMat[int(layer)] * vec4(worldPos + N * texelWorld * 1.5, 1.0);
     vec3 proj = lp.xyz / lp.w * 0.5 + 0.5;
     if (proj.z > 1.0) return 1.0;
     ivec3 sz = textureSize(uShadowMap, 0);
     vec2 texel = 1.0 / vec2(sz.xy);
-    float texelWorld = cascadeTexel[int(layer)];
     float radius = shadowParams.z > 0.0
-        ? clamp(shadowParams.z / max(texelWorld, 1.0e-5), 0.25, 64.0)
+        ? clamp(shadowParams.z / max(texelWorld, 1.0e-5), 0.25, 12.0)
         : 0.85;
     float biasScale = shadowParams.w > 0.0 ? shadowParams.w : 1.0;
-    float bias = max(0.0016 * biasScale * (1.0 - dot(N, L)), 0.0005 * biasScale);
+    // Depth bias scales with the texel footprint too: the quantisation error
+    // of a coarse map is larger, so a fixed bias produces full-screen acne.
+    float bias = max(texelWorld * 0.08 * (1.0 - dot(N, L)), texelWorld * 0.02) * biasScale;
     float s = 0.0;
     for (int x = -1; x <= 1; ++x)
-      for (int y = -1; y <= 1; ++y)
-        s += texture(uShadowMap, vec4(proj.xy + vec2(x, y) * texel * radius, layer, proj.z - bias));
+      for (int y = -1; y <= 1; ++y) {
+        vec2 uv = proj.xy + vec2(x, y) * texel * radius;
+        // Samples outside the light frustum must count as lit: clamping them
+        // to the border texel would otherwise fabricate shadows everywhere.
+        if (uv.x < 0.0 || uv.x > 1.0 || uv.y < 0.0 || uv.y > 1.0) { s += 1.0; continue; }
+        float stored = textureLod(uShadowMap, vec3(uv, layer), 0.0).r;
+        s += (proj.z - bias <= stored) ? 1.0 : 0.0;
+      }
     return s / 9.0;
 }
 )GLSL";

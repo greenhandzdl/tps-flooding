@@ -38,6 +38,8 @@ void ZombieDepthPass::Execute(gldx::RenderFrame& frame) {
     }
     glDepthMask(GL_TRUE);
     glEnable(GL_DEPTH_TEST);
+    // Last depth pass of the frame: publish so a dump includes every caster.
+    frame.shadow.map->Upload();
     glEnable(GL_CULL_FACE);
 }
 

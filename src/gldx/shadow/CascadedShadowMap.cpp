@@ -48,8 +48,10 @@ void CascadedShadowMap::Init(int resolution) {
     sd.magFilter = GL_LINEAR;
     sd.wrapS = GL_CLAMP_TO_EDGE;
     sd.wrapT = GL_CLAMP_TO_EDGE;
-    sd.compareMode = true;
-    sd.compareFunc = GL_LEQUAL;
+    // Sampled as a plain depth texture: the shaders compare proj.z against the
+    // stored depth themselves, which keeps the PCF kernel explicit and avoids
+    // driver-specific sampler2DArrayShadow comparison behaviour.
+    sd.compareMode = false;
     sampler_.Create(sd);
 
     shadowUbo_.Create(static_cast<GLsizeiptr>(sizeof(ShadowBlockGpu)), GL_DYNAMIC_DRAW);
@@ -183,17 +185,22 @@ void CascadedShadowMap::BeginCascade(int cascade, bool clearDepth) {
     glEnable(GL_DEPTH_TEST);
     glDepthFunc(GL_LESS);
     glEnable(GL_DEPTH_CLAMP);
-    glEnable(GL_POLYGON_OFFSET_FILL);
-    glPolygonOffset(1.5f, 4.0f);
+    // No polygon offset here: the map stores Depth32F over a short depth
+    // range, so even a modest factor shifts the stored depth by a large
+    // fraction of that range. The receiver would then always compare against
+    // a depth that is too far away and never find a shadow. Acne is handled
+    // by the normal-offset plus slope-scaled bias in the shader instead.
     // Same leak class as depth: the previous frame's composite/post passes leave
     // GL_CULL_FACE disabled, so glCullFace below would be a no-op and the
     // front-face-culling acne mitigation silently does nothing.
+    // Back-face culling keeps single-sided surfaces (terrain, foliage cards)
+    // in the map. Front-face culling removed the terrain entirely, because a
+    // height-field sheet has no back faces to fall back on.
     glEnable(GL_CULL_FACE);
-    glCullFace(GL_FRONT);   // front-face culling reduces shadow acne for closed casters
+    glCullFace(GL_BACK);
 }
 
 void CascadedShadowMap::EndCascade() {
-    glDisable(GL_POLYGON_OFFSET_FILL);
     glDisable(GL_DEPTH_CLAMP);
     glCullFace(GL_BACK);   // restore default for the main pass
     fbo_.Unbind();
@@ -204,9 +211,7 @@ void CascadedShadowMap::Upload() {
     data_.params.w = qualityBias_;
     RenderContext::AssertRenderThread("CascadedShadowMap::Upload");
     if (std::getenv("GLDX_SHADOW_TRACE")) {
-        static bool dumped = false;
-        if (!dumped) {
-            dumped = true;
+        {
             for (int layer = 0; layer < kCascadeCount; ++layer) {
                 std::vector<float> pixels(static_cast<std::size_t>(resolution_) * resolution_);
                 fbo_.BindRead();
@@ -227,6 +232,38 @@ void CascadedShadowMap::Upload() {
         }
     }
     shadowUbo_.Replace(data_);
+    if (std::getenv("GLDX_SHADOW_DUMP_MAT")) {
+        std::FILE* file = std::fopen("/tmp/csm-matrices.txt", "w");
+        if (file) {
+            for (int layer = 0; layer < kCascadeCount; ++layer) {
+                std::fprintf(file, "cascade %d split %.6f texel %.8f\n", layer,
+                             data_.cascadeSplits[layer], data_.cascadeTexel[layer]);
+                for (int col = 0; col < 4; ++col)
+                    std::fprintf(file, "  %.8f %.8f %.8f %.8f\n",
+                                 data_.lightMat[layer][col][0], data_.lightMat[layer][col][1],
+                                 data_.lightMat[layer][col][2], data_.lightMat[layer][col][3]);
+            }
+            std::fclose(file);
+        }
+    }
+    if (std::getenv("GLDX_SHADOW_DUMP")) {
+        {
+            for (int layer = 0; layer < kCascadeCount; ++layer) {
+                std::vector<float> pixels(static_cast<std::size_t>(resolution_) * resolution_);
+                fbo_.BindRead();
+                glFramebufferTextureLayer(GL_READ_FRAMEBUFFER, GL_DEPTH_ATTACHMENT,
+                                          depthArray_.id(), 0, layer);
+                glReadPixels(0, 0, resolution_, resolution_, GL_DEPTH_COMPONENT,
+                             GL_FLOAT, pixels.data());
+                char path[128];
+                std::snprintf(path, sizeof(path), "/tmp/csm-new-%d.bin", layer);
+                if (std::FILE* file = std::fopen(path, "wb")) {
+                    std::fwrite(pixels.data(), sizeof(float), pixels.size(), file);
+                    std::fclose(file);
+                }
+            }
+        }
+    }
 }
 
 void CascadedShadowMap::BindUniform() const {
