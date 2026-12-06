@@ -21,6 +21,8 @@ module;
 
 #include "gldxwin/gmf.hpp"
 
+#include <cstdlib>
+
 module gldxwin;
 
 namespace gldx::win {
@@ -129,6 +131,9 @@ Window::Window(const WindowDesc& desc) : desc_(desc) {
     if (!App::Get().Ok()) return;   // GLFW never came up: stay inert
 
     glfwWindowHint(GLFW_RESIZABLE, desc_.resizable ? GLFW_TRUE : GLFW_FALSE);
+    // Headless CI runners (notably macOS without a WindowServer session) can
+    // still render into an invisible window's framebuffer.
+    if (std::getenv("GLDX_HEADLESS")) glfwWindowHint(GLFW_VISIBLE, GLFW_FALSE);
     glfwWindowHint(GLFW_FLOATING, desc_.floating ? GLFW_TRUE : GLFW_FALSE);
 
     handle_ = glfwCreateWindow(desc_.width, desc_.height, desc_.title, nullptr, nullptr);

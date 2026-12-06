@@ -275,12 +275,14 @@ jobs:
             # llvmpipe 为软件光栅化，降低分辨率与阴影图以控制单帧耗时；
             # 启动阶段的着色器编译与 80 万顶点上传在软件渲染下很慢，故给足超时。
             DISPLAY=:99 LIBGL_ALWAYS_SOFTWARE=1 GALLIUM_DRIVER=llvmpipe \
-              timeout 300 "$EXE" --quit-after 60 --render-scale 0.4 --shadow-size 512 \
+              timeout 600 "$EXE" --quit-after 60 --render-scale 0.4 --shadow-size 512 \
               --snapshot "ci-logs/minute-$RUN_OS.png" --snap-at 55 > "$LOG" 2>&1
             STATUS=$?
             kill $XVFB_PID 2>/dev/null || true
           elif [ "$RUN_OS" = "macos" ]; then
-            # macOS 没有 GNU timeout，--quit-after 本身就保证按时退出。
+            # macOS 没有 GNU timeout，--quit-after 本身就保证按时退出；
+            # runner 没有 WindowServer 会话，用隐藏窗口离屏渲染。
+            export GLDX_HEADLESS=1
             "$EXE" --quit-after 60 \
               --snapshot "ci-logs/minute-$RUN_OS.png" --snap-at 55 > "$LOG" 2>&1
             STATUS=$?

@@ -149,7 +149,7 @@ try {
         $player = New-Object -ComObject WMPlayer.OCX
         $player.settings.volume = [int][Math]::Round($volume * 100.0)
         $player.URL = $file
-        $player.play()
+        $player.controls.play()
 
         $startDeadline = [DateTime]::UtcNow.AddSeconds(10.0)
         while ([int]$player.playState -ne 3) {
@@ -166,7 +166,7 @@ try {
                 Start-Sleep -Milliseconds 100
             }
         }
-        if ([int]$player.playState -eq 3) { $player.stop() }
+        if ([int]$player.playState -eq 3) { $player.controls.stop() }
     } else {
         $player = New-Object -TypeName System.Media.SoundPlayer -ArgumentList $file
         $player.Load()
