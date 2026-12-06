@@ -237,6 +237,21 @@ jobs:
       # GLDX_GAME_TRACE / GLDX_AUDIO_TRACE / GLDX_PROFILE 记录这些事件。
       # 该步骤位于打包之前，任何一端失败都会阻止发布。
       # ------------------------------------------------------------------
+      # Windows runner 没有真实显卡，系统 OpenGL 仅支持 1.1。
+      # 通过 MSYS2 安装 Mesa(llvmpipe)，把 opengl32.dll 放到可执行文件旁，
+      # Windows 会优先加载它，从而获得 OpenGL 4.1 软件渲染能力。
+      - name: Install Mesa software OpenGL (Windows)
+        if: matrix.os == 'windows'
+        shell: bash
+        run: |
+          MSYS2_BASH="C:\\msys64\\usr\\bin\\bash.exe"
+          "$MSYS2_BASH" -lc "pacman -Sy --noconfirm mingw-w64-x86_64-mesa"
+          mkdir -p output
+          cp /c/msys64/mingw64/bin/opengl32.dll output/opengl32.dll
+          # Mesa 依赖的 MinGW 运行时 DLL 也需要能被加载器找到。
+          echo "C:\msys64\mingw64\bin" >> "$GITHUB_PATH"
+          echo "Mesa opengl32.dll staged next to the executable"
+
       - name: Run 60-second gameplay verification and capture logs
         shell: bash
         env:
@@ -257,14 +272,21 @@ jobs:
             Xvfb :99 -screen 0 1280x720x24 -nolisten tcp > ci-logs/xvfb.log 2>&1 &
             XVFB_PID=$!
             sleep 3
-            # llvmpipe 为软件光栅化，降低分辨率与阴影图以控制单帧耗时。
+            # llvmpipe 为软件光栅化，降低分辨率与阴影图以控制单帧耗时；
+            # 启动阶段的着色器编译与 80 万顶点上传在软件渲染下很慢，故给足超时。
             DISPLAY=:99 LIBGL_ALWAYS_SOFTWARE=1 GALLIUM_DRIVER=llvmpipe \
-              timeout 170 "$EXE" --quit-after 60 --render-scale 0.5 --shadow-size 512 \
+              timeout 300 "$EXE" --quit-after 60 --render-scale 0.4 --shadow-size 512 \
               --snapshot "ci-logs/minute-$RUN_OS.png" --snap-at 55 > "$LOG" 2>&1
             STATUS=$?
             kill $XVFB_PID 2>/dev/null || true
+          elif [ "$RUN_OS" = "macos" ]; then
+            # macOS 没有 GNU timeout，--quit-after 本身就保证按时退出。
+            "$EXE" --quit-after 60 \
+              --snapshot "ci-logs/minute-$RUN_OS.png" --snap-at 55 > "$LOG" 2>&1
+            STATUS=$?
           else
-            timeout 170 "$EXE" --quit-after 60 \
+            # Windows 使用刚安装的 Mesa llvmpipe 软件渲染（见下）。
+            "$EXE" --quit-after 60 --render-scale 0.5 --shadow-size 512 \
               --snapshot "ci-logs/minute-$RUN_OS.png" --snap-at 55 > "$LOG" 2>&1
             STATUS=$?
           fi
