@@ -194,7 +194,7 @@ try {
     if (Test-Path -LiteralPath $stopFile) { exit 0 }
     $message = [string]$_.Exception.Message
     $message = $message -replace '[\r\n]+', ' '
-    $line = "[audio-win] player=$playerName file=$file error=$message"
+    $line = "[audio-win] player=$playerName file=$file reason=$message"
     try {
         if (-not [string]::IsNullOrWhiteSpace($errorFile)) {
             [IO.File]::WriteAllText($errorFile, $message, [Text.Encoding]::UTF8)
@@ -340,7 +340,7 @@ std::string ReadErrorMessage(const std::string& path) {
 }
 
 void LogWindowsPlayerError(const std::string& path, const std::string& error) {
-    std::fprintf(stderr, "[audio-win] player=%s file=%s error=%s\n",
+    std::fprintf(stderr, "[audio-win] player=%s file=%s reason=%s\n",
                  PlayerName(path), path.c_str(), error.c_str());
 }
 

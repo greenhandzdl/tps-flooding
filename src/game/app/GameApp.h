@@ -43,6 +43,7 @@ struct GameOptions {
     float renderScale = 0.55f;
     SceneTime scene = SceneTime::Day;
     WeatherType weather = WeatherType::Clear;
+    bool ibl = true;    // disable to skip the expensive environment convolution
     bool ssao = true;
     bool fxaa = true;
     bool bloom = true;

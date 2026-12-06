@@ -192,7 +192,7 @@ GameApp::GameApp(gldx::win::Window& window, GameOptions options)
         valid_ = false;
         return;
     }
-    if (!LoadSkyTexture(SceneTime::Day) || !environment_.GenerateFromEquirect(skyImage_)) {
+    if (options_.ibl && (!LoadSkyTexture(SceneTime::Day) || !environment_.GenerateFromEquirect(skyImage_))) {
         if (!environment_.Generate(lightSetup_.sun.direction, 128, 16, 128)) {
             std::fprintf(stderr, "[game] sky/environment initialization failed\n");
             valid_ = false;
@@ -881,7 +881,7 @@ void GameApp::UpdateEnvironment() {
                      lightSetup_.points.empty() ? 0.0f : lightSetup_.points.front().intensity);
     }
     if (scene_ != lastEnvironmentScene_) {
-        if (!LoadSkyTexture(scene_) || !environment_.GenerateFromEquirect(skyImage_)) {
+        if (options_.ibl && (!LoadSkyTexture(scene_) || !environment_.GenerateFromEquirect(skyImage_))) {
             environment_.Generate(lightSetup_.sun.direction, 128, 16, 128);
         }
         lastEnvironmentScene_ = scene_;
@@ -947,7 +947,7 @@ void GameApp::OnFrame(gldx::win::FrameInfo& info) {
     frame.shadow.sunToward = -lightSetup_.sun.direction;
     frame.sky.box = &skybox_;
     frame.sky.env = &environment_;
-    frame.ibl.enabled = environment_.valid();
+    frame.ibl.enabled = options_.ibl && environment_.valid();
     frame.msaaSamples = options_.msaaSamples;
     frame.useFxaa = options_.fxaa;
     frame.useBloom = options_.bloom;
