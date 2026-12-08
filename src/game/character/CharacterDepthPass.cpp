@@ -29,7 +29,7 @@ void CharacterDepthPass::Execute(gldx::RenderFrame& frame) {
         depth_.Set("uViewProj", frame.shadow.map->data().lightMat[cascade]);
         // A body proxy keeps shadows cheap even for the 800k-vertex model.
         // The full skinned mesh is unnecessary for readable gameplay shadows.
-        if (cascade >= 0 || !character_.ready() || !model.ready() || model.palette().empty()) {
+        if (!character_.ready() || !model.ready() || model.palette().empty()) {
             depth_.Set("uSkinned", 0);
             // Build the proxy directly in world units. WorldMatrix() already
             // carries the model normalisation scale, so multiplying by it

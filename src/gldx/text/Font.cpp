@@ -2,8 +2,12 @@ module;
 
 #include "gldx/gmf.hpp"
 
+#include <cstdio>
+#include <cstdlib>
 #include <cstring>
+#include <filesystem>
 #include <fstream>
+#include <system_error>
 
 #ifdef GLDX_NO_FREETYPE
 #include <stb_truetype.h>
@@ -181,6 +185,28 @@ std::expected<void, std::string> Font::LoadFromFile(const std::string& path, flo
     desc.srgb = false;          // coverage is linear alpha, not colour
     desc.pixels = std::move(rgba);
     atlas_.Upload(desc);        // Stage B (render thread)
+    if (std::getenv("GLDX_FONT_DUMP")) {
+        // Dump the coverage atlas so glyph rasterisation can be inspected.
+        // Use the platform temp directory rather than a hard-coded "/tmp":
+        // Windows has no such path, so the hook would silently do nothing there.
+        std::error_code ec;
+        const auto dir = std::filesystem::temp_directory_path(ec);
+        const auto base = ec ? std::filesystem::path(".") : dir;
+        if (std::FILE* file = std::fopen((base / "font-atlas.pgm").string().c_str(), "wb")) {
+            std::fprintf(file, "P5\n%d %d\n255\n", kAtlasW, kAtlasH);
+            std::fwrite(coverage.data(), 1, coverage.size(), file);
+            std::fclose(file);
+        }
+        if (std::FILE* file = std::fopen((base / "font-metrics.txt").string().c_str(), "w")) {
+            std::fprintf(file, "ascent=%.3f lineGap=%.3f bakeSize=%.3f\n", ascent_, lineGap_, bakeSize_);
+            for (const auto& [cp, g] : extraGlyphs_) {
+                std::fprintf(file, "cp=%d valid=%d w=%.1f h=%.1f xoff=%.2f yoff=%.2f adv=%.2f u=(%.4f,%.4f,%.4f,%.4f)\n",
+                             cp, g.valid ? 1 : 0, g.w, g.h, g.xoff, g.yoff, g.advance,
+                             g.u0, g.v0, g.u1, g.v1);
+            }
+            std::fclose(file);
+        }
+    }
 
     loaded_ = atlas_.valid();
     if (!loaded_) return std::unexpected("Font: atlas upload failed");

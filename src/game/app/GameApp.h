@@ -37,7 +37,10 @@ struct GameOptions {
     bool showHud = true;
     bool water = true;
     bool shadows = true;
-    int shadowResolution = 1024;
+    // 0 = derive from the quality preset. A non-zero value is an explicit
+    // --shadow-size override and wins over the preset, which is what CI relies
+    // on to force a 512 map under software rendering.
+    int shadowResolution = 0;
     RenderPipeline pipeline = RenderPipeline::Forward;
     int msaaSamples = 1; // smooth default; forward also supports 2x/4x
     float renderScale = 0.55f;

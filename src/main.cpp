@@ -132,9 +132,10 @@ int main(int argc, char** argv) {
         std::fprintf(stderr, "unknown --shadow-quality (expected sharp, standard or soft)\n");
         return 2;
     }
-    options.shadowResolution = flags.integer("shadow-size", options.shadowResolution);
-    if (options.shadowResolution != 512 && options.shadowResolution != 1024
-        && options.shadowResolution != 2048) {
+    // 0 keeps the preset's resolution; any explicit value overrides it.
+    options.shadowResolution = flags.integer("shadow-size", 0);
+    if (options.shadowResolution != 0 && options.shadowResolution != 512
+        && options.shadowResolution != 1024 && options.shadowResolution != 2048) {
         std::fprintf(stderr, "--shadow-size expects 512, 1024 or 2048\n");
         return 2;
     }

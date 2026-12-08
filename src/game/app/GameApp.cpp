@@ -27,7 +27,6 @@ import gldxcli;
 #include "game/render/ScenePass.h"
 #include "game/render/WorldShadowPass.h"
 #include "game/render/ShadowQuality.h"
-#include "game/render/ContactShadowPass.h"
 #include "game/map/MapWindow.h"
 #include "game/render/SlashEffect.h"
 #include "game/ui/MenuPass.h"
@@ -152,7 +151,14 @@ GameApp::GameApp(gldx::win::Window& window, GameOptions options)
     shadowQuality_ = options_.shadowQuality;
     if (options_.shadows) {
         const ShadowQualityPreset preset = ShadowPreset(shadowQuality_);
-        shadowMap_.Init(preset.resolution);
+        // An explicit --shadow-size wins over the preset resolution, which is
+        // how CI forces a 512 map under software rendering.
+        const int resolution = options_.shadowResolution > 0
+            ? options_.shadowResolution : preset.resolution;
+        shadowMap_.Init(resolution);
+        std::fprintf(stderr, "[game] shadow map %dx%d (quality=%s%s)\n", resolution,
+                     resolution, ShadowQualityName(shadowQuality_),
+                     options_.shadowResolution > 0 ? ", --shadow-size" : "");
         ApplyShadowQuality(shadowQuality_);
         auto depth = gldx::ShaderProgram::CreateFromSource(
             gldx::shaders::kDepthVertex, gldx::shaders::kDepthFragment);
@@ -243,7 +249,6 @@ GameApp::GameApp(gldx::win::Window& window, GameOptions options)
         renderer_.AddPass(std::make_unique<WorldPass>(world_));
     }
     renderer_.AddPass(std::make_unique<gldx::SkyboxPass>());
-    renderer_.AddPass(std::make_unique<ContactShadowPass>(character_, zombies_));
     auto characterPass = std::make_unique<CharacterPass>(character_, shading_);
     characterPass->SetHybrid(options_.pipeline == RenderPipeline::Hybrid);
     if (!characterPass->ready()) valid_ = false;
@@ -293,14 +298,16 @@ GameApp::~GameApp() {
 void GameApp::ApplyShadowQuality(ShadowQuality quality) {
     const ShadowQualityPreset preset = ShadowPreset(quality);
     shadowMap_.SetQuality(preset.penumbra, preset.biasScale);
-    std::fprintf(stderr, "[game] shadow quality=%s penumbra=%.3fm bias=%.2f res=%d\n",
-                 ShadowQualityName(quality), preset.penumbra, preset.biasScale,
-                 preset.resolution);
+    // --shadow-size pins the resolution for the whole session, so switching
+    // quality at runtime changes only the kernel, never the map size.
+    const int resolution = options_.shadowResolution > 0
+        ? options_.shadowResolution : preset.resolution;
+    std::fprintf(stderr, "[game] shadow quality=%s penumbra=%.1f texels bias=%.2f res=%d\n",
+                 ShadowQualityName(quality), preset.penumbra, preset.biasScale, resolution);
     // A different resolution needs a new depth array, so rebuild it once.
-    if (options_.shadows && shadowMap_.valid() &&
-        shadowMap_.resolution() != preset.resolution) {
-        shadowMap_.Init(preset.resolution);
-        std::fprintf(stderr, "[game] shadow map resolution = %d\n", preset.resolution);
+    if (options_.shadows && shadowMap_.valid() && shadowMap_.resolution() != resolution) {
+        shadowMap_.Init(resolution);
+        std::fprintf(stderr, "[game] shadow map resolution = %d\n", resolution);
     }
 }
 

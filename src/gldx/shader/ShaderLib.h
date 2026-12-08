@@ -166,43 +166,74 @@ float CascadeLayer(float viewDepth) {
     return 3.0;
 }
 
-float ShadowFactor(vec3 worldPos, vec3 N, vec3 L) {
-    if (uUseShadow != 1) return 1.0;
-    float viewDepth = length(worldPos - cameraPos.xyz);
-    float layer = CascadeLayer(viewDepth);
-    // Normal offset must scale with the shadow texel size: a coarse map has a
-    // much larger depth quantisation error, and a fixed offset would leave the
-    // whole surface self-shadowed (acne) instead of only the silhouettes.
+float SampleCascade(vec3 worldPos, vec3 N, vec3 L, float layer) {
     float texelWorld = cascadeTexel[int(layer)];
     vec4 lp = lightMat[int(layer)] * vec4(worldPos + N * texelWorld * 1.5, 1.0);
     vec3 proj = lp.xyz / lp.w * 0.5 + 0.5;
     if (proj.z > 1.0) return 1.0;
-    // 3x3 PCF: for sampler2DArrayShadow texture() takes vec4(s, t, layer, ref).
     ivec3 sz = textureSize(uShadowMap, 0);
     vec2 texel = 1.0 / vec2(sz.xy);
-    // shadowParams.z scales the PCF kernel (sharp <-> soft), shadowParams.w
-    // scales the depth bias so a wider kernel does not reintroduce acne.
-    // The penumbra width is given in metres, so it stays visually the same
-    // across cascades and resolutions. Convert it to texels for this layer.
-    float radius = shadowParams.z > 0.0
-        ? clamp(shadowParams.z / max(texelWorld, 1.0e-5), 0.25, 12.0)
-        : 0.85;
+    // shadowParams.z is the penumbra width in *texels* (see
+    // ShadowQualityPreset). Staying in texel space is what keeps the soft edge
+    // consistent across cascades: their texel footprints differ by more than
+    // 50x, so a world-metre kernel would leave the far cascades with a
+    // sub-texel radius (raw depth-map steps, visible as grain on large ground
+    // areas) and the near ones clamped out.
+    float radius = shadowParams.z > 0.0 ? clamp(shadowParams.z, 0.25, 16.0) : 0.85;
     float biasScale = shadowParams.w > 0.0 ? shadowParams.w : 1.0;
-    // Depth bias scales with the texel footprint too: the quantisation error
-    // of a coarse map is larger, so a fixed bias produces full-screen acne.
-    float bias = max(texelWorld * 0.08 * (1.0 - dot(N, L)), texelWorld * 0.02) * biasScale;
+    // proj.z lives in [0,1] over the cascade's 2.5*radius depth range, so a
+    // world-metre bias must be divided by that range (texelWorld = 2*radius/res,
+    // hence depthRange = 1.25*texelWorld*res). Skipping that makes the effective
+    // world bias grow with radius^2: far cascades peter-pan and the shadow
+    // detaches from its caster (doubled/ghosted edges).
+    float depthRange = 1.25 * texelWorld * float(sz.x);   // == 2.5 * radius
+    float bias = max(texelWorld * 0.08 * (1.0 - dot(N, L)), texelWorld * 0.02)
+               * biasScale / max(depthRange, 1.0e-5);
+    // Vogel-disk PCF: taps are spread uniformly over the kernel disk at *any*
+    // radius, so a wide penumbra stays a continuous gradient. A fixed 3x3/5x5
+    // grid advances one full `radius` per tap, which at the soft preset's wide
+    // kernel skips whole occluders and breaks the shadow into disconnected
+    // patches. Tap count grows with the kernel so small kernels stay cheap.
+    // Enough taps that the disk is sampled on a sub-2-texel pitch: below that
+    // the bilinear filter blends neighbouring taps and the penumbra reads as a
+    // clean gradient. The spiral is deterministic (no per-pixel jitter), so a
+    // frozen frame is bit-reproducible and the flat ground stays noise-free -
+    // jitter would trade the regular spiral pattern for measurable grain
+    // (0.75 vs 0.05 grey levels of adjacent-pixel difference).
+    int taps = radius > 4.0 ? 32 : (radius > 2.0 ? 20 : 12);
     float s = 0.0;
-    for (int x = -1; x <= 1; ++x)
-      for (int y = -1; y <= 1; ++y) {
-        vec2 uv = proj.xy + vec2(x, y) * texel * radius;
-        // Samples outside the light frustum must count as lit: clamping them
-        // to the border texel would otherwise fabricate shadows everywhere.
+    for (int i = 0; i < 32; ++i) {
+        if (i >= taps) break;
+        float fi = float(i);
+        float diskRadius = sqrt((fi + 0.5) / float(taps));
+        float theta = fi * 2.39996322972865332;   // golden angle
+        vec2 uv = proj.xy + vec2(cos(theta), sin(theta)) * (diskRadius * radius * texel);
+        // Samples outside the light frustum count as lit: clamping them to the
+        // border texel would otherwise fabricate shadows everywhere.
         if (uv.x < 0.0 || uv.x > 1.0 || uv.y < 0.0 || uv.y > 1.0) { s += 1.0; continue; }
         float stored = textureLod(uShadowMap, vec3(uv, layer), 0.0).r;
         s += (proj.z - bias <= stored) ? 1.0 : 0.0;
-      }
-    return s / 9.0;
+    }
+    return s / float(taps);
 }
+
+float ShadowFactor(vec3 worldPos, vec3 N, vec3 L) {
+    if (uUseShadow != 1) return 1.0;
+    float viewDepth = length(worldPos - cameraPos.xyz);
+    float layer = CascadeLayer(viewDepth);
+    float shadow = SampleCascade(worldPos, N, L, layer);
+    // Cascade blending: near a split, also sample the next cascade and lerp.
+    // Without this the same caster is projected with two different light
+    // matrices and shows up as two displaced shadows (ghosting).
+    float splitDist = cascadeSplits[int(layer)];
+    float blendStart = splitDist * 0.85;
+    if (layer < 3.0 && viewDepth > blendStart) {
+        float nextShadow = SampleCascade(worldPos, N, L, layer + 1.0);
+        shadow = mix(shadow, nextShadow, smoothstep(blendStart, splitDist, viewDepth));
+    }
+    return shadow;
+}
+
 )GLSL") + kToonLighting + kLightFalloff + R"GLSL(
 void main() {
     vec3 albedo = uBaseColor.rgb;
@@ -361,6 +392,58 @@ vec3 StyleFog(vec3 color, vec3 worldPos) {
     float t = clamp((dist - fogParams.y) / max(fogParams.z - fogParams.y, 1e-4), 0.0, 1.0);
     return mix(color, fogColor.rgb, t);
 }
+float StyleSampleCascade(vec3 worldPos, vec3 N, vec3 L, float layer) {
+    float texelWorld = cascadeTexel[int(layer)];
+    vec4 lp = lightMat[int(layer)] * vec4(worldPos + N * texelWorld * 1.5, 1.0);
+    vec3 proj = lp.xyz / lp.w * 0.5 + 0.5;
+    if (proj.z > 1.0) return 1.0;
+    ivec3 sz = textureSize(uShadowMap, 0);
+    vec2 texel = 1.0 / vec2(sz.xy);
+    // The penumbra width is given in metres, so it stays visually the same
+    // across cascades and resolutions. Convert it to texels for this layer.
+    // shadowParams.z is the penumbra width in *texels* (see
+    // ShadowQualityPreset). Staying in texel space is what keeps the soft edge
+    // consistent across cascades: their texel footprints differ by more than
+    // 50x, so a world-metre kernel would leave the far cascades with a
+    // sub-texel radius (raw depth-map steps, visible as grain on large ground
+    // areas) and the near ones clamped out.
+    float radius = shadowParams.z > 0.0 ? clamp(shadowParams.z, 0.25, 16.0) : 0.85;
+    float biasScale = shadowParams.w > 0.0 ? shadowParams.w : 1.0;
+    // proj.z lives in [0,1] over the cascade's 2.5*radius depth range, so a
+    // world-metre bias must be divided by that range (texelWorld = 2*radius/res,
+    // hence depthRange = 1.25*texelWorld*res). Skipping that makes the effective
+    // world bias grow with radius^2: far cascades peter-pan and the shadow
+    // detaches from its caster (doubled/ghosted edges).
+    float depthRange = 1.25 * texelWorld * float(sz.x);   // == 2.5 * radius
+    float bias = max(texelWorld * 0.08 * (1.0 - dot(N, L)), texelWorld * 0.02)
+               * biasScale / max(depthRange, 1.0e-5);
+    // Vogel-disk PCF: taps are spread uniformly over the kernel disk at *any*
+    // radius, so a wide penumbra stays a continuous gradient. A fixed 3x3/5x5
+    // grid advances one full `radius` per tap, which at the soft preset's wide
+    // kernel skips whole occluders and breaks the shadow into disconnected
+    // patches. Tap count grows with the kernel so small kernels stay cheap.
+    // Enough taps that the disk is sampled on a sub-2-texel pitch: below that
+    // the bilinear filter blends neighbouring taps and the penumbra reads as a
+    // clean gradient. The spiral is deterministic (no per-pixel jitter), so a
+    // frozen frame is bit-reproducible and the flat ground stays noise-free -
+    // jitter would trade the regular spiral pattern for measurable grain
+    // (0.75 vs 0.05 grey levels of adjacent-pixel difference).
+    int taps = radius > 4.0 ? 32 : (radius > 2.0 ? 20 : 12);
+    float s = 0.0;
+    for (int i = 0; i < 32; ++i) {
+        if (i >= taps) break;
+        float fi = float(i);
+        float diskRadius = sqrt((fi + 0.5) / float(taps));
+        float theta = fi * 2.39996322972865332;   // golden angle
+        vec2 uv = proj.xy + vec2(cos(theta), sin(theta)) * (diskRadius * radius * texel);
+        // Samples outside the light frustum count as lit: clamping them to the
+        // border texel would otherwise fabricate shadows everywhere.
+        if (uv.x < 0.0 || uv.x > 1.0 || uv.y < 0.0 || uv.y > 1.0) { s += 1.0; continue; }
+        float stored = textureLod(uShadowMap, vec3(uv, layer), 0.0).r;
+        s += (proj.z - bias <= stored) ? 1.0 : 0.0;
+    }
+    return s / float(taps);
+}
 float StyleShadow(vec3 worldPos, vec3 N, vec3 L) {
     if (uUseShadow != 1) return 1.0;
     float viewDepth = length(worldPos - cameraPos.xyz);
@@ -368,30 +451,17 @@ float StyleShadow(vec3 worldPos, vec3 N, vec3 L) {
     if (viewDepth < cascadeSplits.x) layer = 0.0;
     else if (viewDepth < cascadeSplits.y) layer = 1.0;
     else if (viewDepth < cascadeSplits.z) layer = 2.0;
-    float texelWorld = cascadeTexel[int(layer)];
-    vec4 lp = lightMat[int(layer)] * vec4(worldPos + N * texelWorld * 1.5, 1.0);
-    vec3 proj = lp.xyz / lp.w * 0.5 + 0.5;
-    if (proj.z > 1.0) return 1.0;
-    ivec3 sz = textureSize(uShadowMap, 0);
-    vec2 texel = 1.0 / vec2(sz.xy);
-    float radius = shadowParams.z > 0.0
-        ? clamp(shadowParams.z / max(texelWorld, 1.0e-5), 0.25, 12.0)
-        : 0.85;
-    float biasScale = shadowParams.w > 0.0 ? shadowParams.w : 1.0;
-    // Depth bias scales with the texel footprint too: the quantisation error
-    // of a coarse map is larger, so a fixed bias produces full-screen acne.
-    float bias = max(texelWorld * 0.08 * (1.0 - dot(N, L)), texelWorld * 0.02) * biasScale;
-    float s = 0.0;
-    for (int x = -1; x <= 1; ++x)
-      for (int y = -1; y <= 1; ++y) {
-        vec2 uv = proj.xy + vec2(x, y) * texel * radius;
-        // Samples outside the light frustum must count as lit: clamping them
-        // to the border texel would otherwise fabricate shadows everywhere.
-        if (uv.x < 0.0 || uv.x > 1.0 || uv.y < 0.0 || uv.y > 1.0) { s += 1.0; continue; }
-        float stored = textureLod(uShadowMap, vec3(uv, layer), 0.0).r;
-        s += (proj.z - bias <= stored) ? 1.0 : 0.0;
-      }
-    return s / 9.0;
+    float shadow = StyleSampleCascade(worldPos, N, L, layer);
+    // Cascade blending near a split: the same caster is projected with two
+    // different light matrices across the boundary and shows up as two
+    // displaced shadow edges (ghosting) without this lerp.
+    float splitDist = cascadeSplits[int(layer)];
+    float blendStart = splitDist * 0.85;
+    if (layer < 3.0 && viewDepth > blendStart) {
+        float nextShadow = StyleSampleCascade(worldPos, N, L, layer + 1.0);
+        shadow = mix(shadow, nextShadow, smoothstep(blendStart, splitDist, viewDepth));
+    }
+    return shadow;
 }
 )GLSL";
 

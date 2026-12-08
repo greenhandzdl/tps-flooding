@@ -107,6 +107,14 @@ inline constexpr std::string_view kGameTextManifest = R"MANIFEST(
 暂停
 第波
 ：（）
+锐利
+标准
+柔和
+阴影质量
+天气
+晴天
+雨天
+雪天
 )MANIFEST";
 
 } // namespace game
