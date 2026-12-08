@@ -425,6 +425,14 @@ void ZombieManager::Draw(gldx::RenderFrame& frame, ShadingMode mode) {
     // Standalone forward programs: no GBuffer, lighting UBO or texture dependency.
     program.Use();
     program.Set("uViewProj", frame.viewProj);
+    program.SetBlockBinding("LightingBlock", gldx::LightBuffer::kBinding);
+    program.SetBlockBinding("PointShadowBlock", gldx::kPointShadowBinding);
+    program.Set("uPointShadow", static_cast<int>(gldx::texunit::pointShadow));
+    if (frame.lights) frame.lights->Bind();
+    if (frame.shadow.point && frame.shadow.point->active()) {
+        frame.shadow.point->BindUniform();
+        frame.shadow.point->Bind(gldx::texunit::pointShadow);
+    }
     program.Set("uCamPos", frame.camera->Position());
     program.Set("uSunDir", SafeDirection(frame.lightSetup.sun.direction, glm::vec3(0.0f, -1.0f, 0.0f)));
     program.Set("uSunColor", frame.lightSetup.sun.color);

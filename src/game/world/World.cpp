@@ -695,6 +695,12 @@ void World::DrawInstancesGBuffer(const gldx::ShaderProgram& program,
     glEnable(GL_CULL_FACE);
     program.Use();
     program.Set("uViewProj", frame.viewProj);
+    program.SetBlockBinding("PointShadowBlock", gldx::kPointShadowBinding);
+    program.Set("uPointShadow", static_cast<int>(gldx::texunit::pointShadow));
+    if (frame.shadow.point && frame.shadow.point->active()) {
+        frame.shadow.point->BindUniform();
+        frame.shadow.point->Bind(gldx::texunit::pointShadow);
+    }
     auto draw = [&](const gldx::InstancedMesh& mesh, ShadingObject object,
                     const glm::vec3& emission = glm::vec3(0.0f)) {
         if (!mesh.valid()) return;
@@ -734,6 +740,12 @@ void World::DrawInstances(gldx::RenderFrame& frame) const {
     glDisable(GL_BLEND);
     glEnable(GL_CULL_FACE);
     if (frame.lights) frame.lights->Bind();
+    // Point-shadow block + depth cube: every lamp in this frame's point list
+    // shares the block, and only the lamp whose position matches is darkened.
+    if (frame.shadow.point && frame.shadow.point->active()) {
+        frame.shadow.point->BindUniform();
+        frame.shadow.point->Bind(gldx::texunit::pointShadow);
+    }
     // The shadow map must be bound and the block enabled, otherwise the
     // fragment shader samples an unbound sampler and the sun term is never
     // attenuated by the cascaded depth.
@@ -754,6 +766,8 @@ void World::DrawInstances(gldx::RenderFrame& frame) const {
         slot->Set("uViewProj", frame.viewProj);
         slot->Set("uEmission", emission);
         slot->Set("uUseShadow", useShadow ? 1 : 0);
+        slot->SetBlockBinding("PointShadowBlock", gldx::kPointShadowBinding);
+        slot->Set("uPointShadow", static_cast<int>(gldx::texunit::pointShadow));
         // The sampler uniform must name the unit the depth array is bound to,
         // otherwise it defaults to unit 0 and samples an unrelated texture.
         slot->Set("uShadowMap", static_cast<int>(gldx::texunit::shadowArray));

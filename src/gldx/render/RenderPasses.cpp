@@ -154,6 +154,12 @@ void GeometryPass::Execute(RenderFrame& f) {
             }
         }
         program->Set("uUseIbl", (f.ibl.enabled && f.sky.env) ? 1 : 0);
+        program->SetBlockBinding("PointShadowBlock", kPointShadowBinding);
+        program->Set("uPointShadow", static_cast<int>(texunit::pointShadow));
+    }
+    if (f.shadow.point && f.shadow.point->active()) {
+        f.shadow.point->BindUniform();
+        f.shadow.point->Bind(texunit::pointShadow);
     }
     glActiveTexture(GL_TEXTURE0 + texunit::shadowArray);
     glBindTexture(GL_TEXTURE_2D_ARRAY, phShadowArray_);

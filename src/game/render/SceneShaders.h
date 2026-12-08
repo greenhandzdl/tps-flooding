@@ -40,6 +40,41 @@ layout(std140) uniform ShadowBlock {
 };
 uniform sampler2DArray uShadowMap;
 uniform int uUseShadow;
+// Point shadow for the single nearest lamp (night / dusk). Same contract as the
+// engine PBR copy: its own block/binding, manual cube compare.
+layout(std140) uniform PointShadowBlock {
+    mat4 pointShadowMat[6];
+    vec4 pointShadowInfo;
+    vec4 pointShadowLight;  // xyz = lamp position, w = range
+};
+uniform samplerCube uPointShadow;
+float PointShadowFactor(vec3 worldPos, vec3 lightPos, float range) {
+    if (pointShadowInfo.x < 0.5) return 1.0;
+    if (distance(pointShadowLight.xyz, lightPos) > 0.01) return 1.0;
+    vec3 toLight = lightPos - worldPos;
+    float dist = length(toLight);
+    if (dist >= range) return 1.0;
+    vec3 dir = toLight / max(dist, 1e-4);
+    float projDist = (dist - 0.1) / max(range - 0.1, 1e-4);
+    float text = 1.0 / 512.0;
+    float bias = 0.0025 * (0.4 + dist / max(range, 1e-3) * 1.6);
+    vec3 up = abs(dir.y) < 0.99 ? vec3(0.0, 1.0, 0.0) : vec3(1.0, 0.0, 0.0);
+    vec3 right = normalize(cross(dir, up));
+    vec3 upv = cross(right, dir);
+    float acc = 0.0;
+    for (int k = 0; k < 5; ++k) {
+        vec2 off;
+        if (k == 0) off = vec2(0.0, 0.0);
+        else if (k == 1) off = vec2(1.0, 0.0);
+        else if (k == 2) off = vec2(-1.0, 0.0);
+        else if (k == 3) off = vec2(0.0, 1.0);
+        else off = vec2(0.0, -1.0);
+        vec3 sampleDir = normalize(dir + (right * off.x + upv * off.y) * (text * 2.0));
+        float stored = texture(uPointShadow, sampleDir).r;
+        acc += (projDist - bias <= stored) ? 1.0 : 0.0;
+    }
+    return acc / 5.0;
+}
 float GameSampleCascade(vec3 worldPos, vec3 N, vec3 L, float layer) {
     float texelWorld = cascadeTexel[int(layer)];
     vec4 lp = lightMat[int(layer)] * vec4(worldPos + N * texelWorld * 1.5, 1.0);
@@ -161,8 +196,9 @@ void main() {
         float atten = LightFalloff(dist, range);
         vec3 pF = F_Schlick(max(dot(ph, V), 0.0), vec3(0.04));
         vec3 pSpec = D_GGX(max(dot(N, ph), 0.0), a) * V_Smith(NoV, pNoL, a) * pF;
+        float pointShadow = PointShadowFactor(vWorldPos, points[i].posRange.xyz, range);
         color += (albedo * (1.0 - pF) / PI + pSpec)
-               * points[i].colorIntensity.rgb * points[i].colorIntensity.w * atten * pNoL;
+               * points[i].colorIntensity.rgb * points[i].colorIntensity.w * atten * pNoL * pointShadow;
     }
     FragColor = vec4(StyleFog(color + uEmission, vWorldPos), 1.0);
 }
@@ -218,8 +254,9 @@ void main() {
         float pNoL = max(dot(N, pl), 0.0);
         float atten = LightFalloff(dist, range);
         float pSpec = ToonSpecular(N, ph, pNoL);
+        float pointShadow = PointShadowFactor(vWorldPos, points[i].posRange.xyz, range);
         color += (ToonTint(albedo, pNoL) * pNoL / 3.14159265359 + pSpec)
-               * points[i].colorIntensity.rgb * points[i].colorIntensity.w * atten;
+               * points[i].colorIntensity.rgb * points[i].colorIntensity.w * atten * pointShadow;
     }
     FragColor = vec4(StyleFog(color + uEmission, vWorldPos), 1.0);
 }

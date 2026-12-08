@@ -34,7 +34,7 @@ int main(int argc, char** argv) {
     const gldx::cli::Flags flags(
         argc, argv,
         {"hud", "water", "bloom", "ssao", "fxaa", "menu", "shadows", "anime", "outline",
-         "self-test", "ibl"},
+         "self-test", "ibl", "pointshadow"},
         {"model", "seed", "freeze-at", "snapshot", "snap-at", "yaw", "pitch",
          "distance", "pos-x", "pos-z", "action", "shading", "object",
          "bloom-strength", "bloom-threshold", "pipeline", "msaa",
@@ -163,6 +163,7 @@ int main(int argc, char** argv) {
         return game::RunSelfTest(options.model.c_str());
     }
     options.ibl = flags.on("ibl", true);
+    options.pointShadow = flags.on("pointshadow", true);
     options.ssao = flags.on("ssao", true);
     options.fxaa = flags.on("fxaa", true);
     options.forceMenu = flags.on("menu", false);

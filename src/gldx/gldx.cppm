@@ -131,6 +131,7 @@ export {
 #include "gldx/light/EnvironmentMap.h"
 #include "gldx/shadow/ShadowData.h"
 #include "gldx/shadow/CascadedShadowMap.h"
+#include "gldx/shadow/PointLightShadow.h"
 
 // --- material --------------------------------------------------------------
 #include "gldx/material/Material.h"

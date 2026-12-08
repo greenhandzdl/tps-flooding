@@ -66,6 +66,14 @@ void CharacterPass::Execute(gldx::RenderFrame& frame) {
     glDisable(GL_BLEND);
 
     program.Use();
+    program.SetBlockBinding("LightingBlock", gldx::LightBuffer::kBinding);
+    program.SetBlockBinding("PointShadowBlock", gldx::kPointShadowBinding);
+    program.Set("uPointShadow", static_cast<int>(gldx::texunit::pointShadow));
+    if (frame.lights) frame.lights->Bind();
+    if (frame.shadow.point && frame.shadow.point->active()) {
+        frame.shadow.point->BindUniform();
+        frame.shadow.point->Bind(gldx::texunit::pointShadow);
+    }
     program.Set("uViewProj", frame.viewProj);
     program.Set("uCamPos", frame.camera->Position());
     program.Set("uSunDir", glm::normalize(frame.lightSetup.sun.direction));

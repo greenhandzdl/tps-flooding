@@ -16,6 +16,7 @@
 namespace game {
 
 class DeferredScenePass;
+class PointShadowPass;
 class SlashEffect;
 
 enum class RenderPipeline { Forward, Hybrid };
@@ -47,6 +48,7 @@ struct GameOptions {
     SceneTime scene = SceneTime::Day;
     WeatherType weather = WeatherType::Clear;
     bool ibl = true;    // disable to skip the expensive environment convolution
+    bool pointShadow = true;   // lamps cast omnidirectional shadows at night/dusk
     bool ssao = true;
     bool fxaa = true;
     bool bloom = true;
@@ -110,6 +112,8 @@ private:
     std::optional<gldx::ShaderProgram> depth_;
     std::optional<gldx::ShaderProgram> instanceDepth_;
     gldx::CascadedShadowMap shadowMap_;
+    // Omnidirectional shadow for the nearest lamp (night / dusk only).
+    gldx::PointLightShadow pointShadow_;
     gldx::EnvironmentMap environment_;
     gldx::Texture2D skyImage_;
     gldx::SkyboxRenderer skybox_;
@@ -131,6 +135,7 @@ private:
     Screen settingsReturn_ = Screen::MainMenu;
     Screen bindingsReturn_ = Screen::Settings;
     DeferredScenePass* deferred_ = nullptr;
+    PointShadowPass* pointShadowPass_ = nullptr;
     SlashEffect* slash_ = nullptr;
     Water* water_ = nullptr;
     WeatherPass* weatherPass_ = nullptr;

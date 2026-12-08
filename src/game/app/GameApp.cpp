@@ -8,6 +8,7 @@
 #include <cstdio>
 #include <cstdlib>
 #include <initializer_list>
+#include <limits>
 #include <memory>
 #include <string>
 #include <utility>
@@ -25,6 +26,7 @@ import gldxcli;
 #include "game/enemies/ZombiePass.h"
 #include "game/render/DeferredScenePass.h"
 #include "game/render/ScenePass.h"
+#include "game/render/PointShadowPass.h"
 #include "game/render/WorldShadowPass.h"
 #include "game/render/ShadowQuality.h"
 #include "game/map/MapWindow.h"
@@ -176,6 +178,9 @@ GameApp::GameApp(gldx::win::Window& window, GameOptions options)
             return;
         }
         instanceDepth_.emplace(std::move(*instanceDepth));
+        // Point-shadow depth cube for the nearest lamp. 512 is enough at the
+        // lamp ranges used here (a 24 m lamp covers ~5 cm per texel).
+        pointShadow_.Init(512);
     }
     auto pbr = gldx::ShaderProgram::CreateFromSource(
         gldx::shaders::kPbrVertex, gldx::shaders::kPbrFragment);
@@ -236,6 +241,10 @@ GameApp::GameApp(gldx::win::Window& window, GameOptions options)
         renderer_.AddPass(std::make_unique<WorldShadowPass>(world_, *instanceDepth_));
         renderer_.AddPass(std::make_unique<CharacterDepthPass>(character_));
         renderer_.AddPass(std::make_unique<ZombieDepthPass>(zombies_));
+        auto pointShadow = std::make_unique<PointShadowPass>(
+            pointShadow_, *depth_, world_, character_, zombies_);
+        pointShadowPass_ = pointShadow.get();
+        renderer_.AddPass(std::move(pointShadow));
     }
     if (options_.pipeline == RenderPipeline::Hybrid) {
         auto deferred = std::make_unique<DeferredScenePass>(world_, environment_, options_.ssao);
@@ -893,6 +902,31 @@ void GameApp::UpdateEnvironment() {
         }
         lastEnvironmentScene_ = scene_;
     }
+    // Pick the lamp closest to the camera and rebuild its six face matrices.
+    // Only one lamp is shadowed per frame; the others keep plain falloff, which
+    // keeps the six extra depth renders bounded. Daytime has no point lights at
+    // all (LampMode::Off), so the pass early-outs and costs nothing.
+    bool pointShadowActive = false;
+    if (options_.pointShadow && !lightSetup_.points.empty()) {
+        const glm::vec3 eye = camera.Position();
+        std::size_t nearest = 0;
+        float nearestDistance = std::numeric_limits<float>::max();
+        for (std::size_t i = 0; i < lightSetup_.points.size(); ++i) {
+            const float d = glm::distance(lightSetup_.points[i].position, eye);
+            if (d < nearestDistance) {
+                nearestDistance = d;
+                nearest = i;
+            }
+        }
+        // Only lamps the player can actually see into; beyond ~40 m the cube
+        // would be wasted.
+        if (nearestDistance <= 40.0f) {
+            pointShadow_.Update(lightSetup_.points[nearest].position,
+                                lightSetup_.points[nearest].range);
+            pointShadowActive = true;
+        }
+    }
+    if (!pointShadowActive) pointShadow_.Disable();
     lights_.Update(lightSetup_, camera.Position());
 }
 
@@ -950,6 +984,7 @@ void GameApp::OnFrame(gldx::win::FrameInfo& info) {
     frame.lightSetup = lightSetup_;
     frame.shadow.enabled = options_.shadows;
     frame.shadow.map = &shadowMap_;
+    frame.shadow.point = &pointShadow_;
     frame.shadow.depth = depth_ ? &*depth_ : nullptr;
     frame.shadow.sunToward = -lightSetup_.sun.direction;
     frame.sky.box = &skybox_;

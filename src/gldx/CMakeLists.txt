@@ -67,6 +67,7 @@ set(GLDX_SOURCES
     text/Hud.cpp
     light/EnvironmentMap.cpp
     shadow/CascadedShadowMap.cpp
+    shadow/PointLightShadow.cpp
     debug/DebugDraw.cpp
     debug/Profiler.cpp
     assets/ThreadPool.cpp

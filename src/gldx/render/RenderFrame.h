@@ -25,6 +25,7 @@ class SceneNode;
 class PostProcessChain;
 class LightBuffer;
 class CascadedShadowMap;
+class PointLightShadow;
 class EnvironmentMap;
 class ShaderProgram;
 class SkyboxRenderer;
@@ -78,6 +79,9 @@ struct RenderFrame {
     // Cascaded shadow map + the depth program that fills it.
     struct Shadow {
         CascadedShadowMap*  map = nullptr;
+        // Omnidirectional shadow for the nearest lamp (optional; null = no
+        // point-light shadows this frame, e.g. daytime or no lamp in range).
+        PointLightShadow*   point = nullptr;
         const ShaderProgram* depth = nullptr;
         glm::vec3 sunToward{0.0f, 1.0f, 0.0f};
         bool      enabled = false;

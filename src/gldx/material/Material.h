@@ -41,6 +41,7 @@ inline constexpr unsigned brdfLut     = 7;
 inline constexpr unsigned skybox      = 8;   // background cube (drawn separately)
 inline constexpr unsigned voxelAtlas  = 9;   // block Texture2DArray (voxel passes)
 inline constexpr unsigned particle    = 10;  // point-sprite particle texture
+inline constexpr unsigned pointShadow = 11;  // point-light depth cube (lamps)
 } // namespace texunit
 
 class Material {

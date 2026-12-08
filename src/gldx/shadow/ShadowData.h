@@ -26,6 +26,17 @@ struct alignas(16) ShadowBlockGpu {
     glm::vec4 cascadeTexel{0.0f};                      // world size of one texel per cascade
 };
 
+// Omnidirectional (point-light) shadow for the single nearest lamp at night and
+// dusk. Kept in its own block/binding so it never interleaves with the CSM
+// block the cascades own. Mirrors the GLSL PointShadowBlock.
+inline constexpr int kPointShadowBinding = 3;          // one past the CSM block
+
+struct alignas(16) PointShadowBlockGpu {
+    std::array<glm::mat4, 6> pointShadowMat{};         // one view-projection per cube face
+    glm::vec4 info{0.0f};                              // x = valid (0/1)
+    glm::vec4 light{0.0f};                             // xyz = lamp position, w = range (m)
+};
+
 } // namespace gldx
 
 #endif // GLDX_SHADOW_SHADOWDATA_H

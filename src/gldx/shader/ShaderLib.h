@@ -83,6 +83,52 @@ layout(std140) uniform ShadowBlock {
     vec4 cascadeTexel;   // world size of one shadow texel per cascade    // x = cascade count
 };
 
+// Omnidirectional point-shadow for the single nearest lamp (night / dusk).
+// Separate block and binding from the cascades so the two never interleave.
+layout(std140) uniform PointShadowBlock {
+    mat4 pointShadowMat[6];
+    vec4 pointShadowInfo;   // x = valid (0/1)
+    vec4 pointShadowLight;  // xyz = lamp position, w = range (m)
+};
+uniform samplerCube uPointShadow;
+
+// Cube depth compare done by hand (a driver compare sampler is unreliable on
+// this project's targets, same reason the cascades compare manually). The
+// lamp position is matched against the UBO's point list so only the lamp that
+// owns the shadow cube is darkened; every other lamp stays unshadowed.
+float PointShadowFactor(vec3 worldPos, vec3 lightPos, float range) {
+    if (pointShadowInfo.x < 0.5) return 1.0;
+    float distLight = distance(pointShadowLight.xyz, lightPos);
+    if (distLight > 0.01) return 1.0;   // this lamp is not the shadowed one
+    vec3 toLight = lightPos - worldPos;
+    float dist = length(toLight);
+    if (dist >= range) return 1.0;
+    vec3 dir = toLight / max(dist, 1e-4);
+    // Depth stored by the face render is normalised over the same [0.1,range]
+    // frustum, so compare a normalised distance against it.
+    float projDist = (dist - 0.1) / max(range - 0.1, 1e-4);
+    float text = 1.0 / 512.0;
+    // Bias scales with distance: the cube texel footprint grows with distance
+    // from the lamp, so a fixed bias is acne up close and detached far away.
+    float bias = 0.0025 * (0.4 + dist / max(range, 1e-3) * 1.6);
+    vec3 up = abs(dir.y) < 0.99 ? vec3(0.0, 1.0, 0.0) : vec3(1.0, 0.0, 0.0);
+    vec3 right = normalize(cross(dir, up));
+    vec3 upv = cross(right, dir);
+    float s = 0.0;
+    for (int i = 0; i < 5; ++i) {
+        vec2 off;
+        if (i == 0) off = vec2(0.0, 0.0);
+        else if (i == 1) off = vec2(1.0, 0.0);
+        else if (i == 2) off = vec2(-1.0, 0.0);
+        else if (i == 3) off = vec2(0.0, 1.0);
+        else off = vec2(0.0, -1.0);
+        vec3 sampleDir = normalize(dir + (right * off.x + upv * off.y) * (text * 2.0));
+        float stored = texture(uPointShadow, sampleDir).r;
+        s += (projDist - bias <= stored) ? 1.0 : 0.0;
+    }
+    return s / 5.0;
+}
+
 uniform sampler2D uAlbedo;
 uniform sampler2D uMetalRough;   // G = roughness, B = metallic
 uniform sampler2D uAo;
@@ -283,6 +329,10 @@ void main() {
         vec3 p = points[i].posRange.xyz;
         float range = points[i].posRange.w;
         vec3 color = points[i].colorIntensity.rgb * points[i].colorIntensity.w;
+        // Local shadow: the shadowed lamp occludes what it cannot reach, so a
+        // surface the lamp loses sight of stops receiving its warm light even
+        // while the moon's cascade shadow says otherwise.
+        float pointShadow = PointShadowFactor(vWorldPos, p, range);
         vec3 d = p - vWorldPos;
         float dist = length(d);
         vec3 L = d / max(dist, 1e-4);
@@ -294,7 +344,7 @@ void main() {
         float G = GeometrySmith(N, V, L, roughness);
         vec3 spec = (D * G * F) / max(4.0 * max(dot(N, V), 0.0) * NdotL + 1e-4, 1e-4);
         vec3 kD = (1.0 - F) * (1.0 - metallic);
-        Lo += (kD * albedo / PI + spec) * color * atten * NdotL;
+        Lo += (kD * albedo / PI + spec) * color * atten * NdotL * pointShadow;
     }
 
     // Image-based ambient + specular.
@@ -348,6 +398,40 @@ layout(std140) uniform ShadowBlock {
     vec4 shadowParams;
     vec4 cascadeTexel;   // world size of one shadow texel per cascade
 };
+// Point shadow for the single nearest lamp (see the PBR block for the rationale).
+layout(std140) uniform PointShadowBlock {
+    mat4 pointShadowMat[6];
+    vec4 pointShadowInfo;   // x = valid (0/1)
+    vec4 pointShadowLight;  // xyz = lamp position, w = range (m)
+};
+uniform samplerCube uPointShadow;
+float PointShadowFactor(vec3 worldPos, vec3 lightPos, float range) {
+    if (pointShadowInfo.x < 0.5) return 1.0;
+    if (distance(pointShadowLight.xyz, lightPos) > 0.01) return 1.0;
+    vec3 toLight = lightPos - worldPos;
+    float dist = length(toLight);
+    if (dist >= range) return 1.0;
+    vec3 dir = toLight / max(dist, 1e-4);
+    float projDist = (dist - 0.1) / max(range - 0.1, 1e-4);
+    float text = 1.0 / 512.0;
+    float bias = 0.0025 * (0.4 + dist / max(range, 1e-3) * 1.6);
+    vec3 up = abs(dir.y) < 0.99 ? vec3(0.0, 1.0, 0.0) : vec3(1.0, 0.0, 0.0);
+    vec3 right = normalize(cross(dir, up));
+    vec3 upv = cross(right, dir);
+    float s = 0.0;
+    for (int i = 0; i < 5; ++i) {
+        vec2 off;
+        if (i == 0) off = vec2(0.0, 0.0);
+        else if (i == 1) off = vec2(1.0, 0.0);
+        else if (i == 2) off = vec2(-1.0, 0.0);
+        else if (i == 3) off = vec2(0.0, 1.0);
+        else off = vec2(0.0, -1.0);
+        vec3 sampleDir = normalize(dir + (right * off.x + upv * off.y) * (text * 2.0));
+        float stored = texture(uPointShadow, sampleDir).r;
+        s += (projDist - bias <= stored) ? 1.0 : 0.0;
+    }
+    return s / 5.0;
+}
 uniform sampler2D uAlbedo;
 uniform sampler2D uMetalRough;
 uniform sampler2D uAo;
@@ -492,8 +576,9 @@ void main() {
         vec3 pl = d / max(dist, 1e-4);
         float atten = LightFalloff(dist, range);
         float dWrapped = ToonRamp(dot(N, pl));
+        float pointShadow = PointShadowFactor(vWorldPos, points[i].posRange.xyz, range);
         color += albedo * points[i].colorIntensity.rgb * points[i].colorIntensity.w
-               * atten * dWrapped * 0.18;
+               * atten * dWrapped * 0.18 * pointShadow;
     }
     FragColor = vec4(StyleFog(color + uEmission, vWorldPos), surface.a);
 }
@@ -545,9 +630,10 @@ void main() {
         float atten = LightFalloff(dist, range);
         float pNoL = max(dot(N, pl), 0.0);
         float pSpec = ToonSpecular(N, ph, pNoL);
+        float pointShadow = PointShadowFactor(vWorldPos, points[i].posRange.xyz, range);
         color += (albedo * (1.0 - metallic) * pNoL / 3.14159265359
                   + specularTint * pSpec * 0.35)
-               * points[i].colorIntensity.rgb * points[i].colorIntensity.w * atten;
+               * points[i].colorIntensity.rgb * points[i].colorIntensity.w * atten * pointShadow;
     }
     FragColor = vec4(StyleFog(color + uEmission, vWorldPos), surface.a);
 }
