@@ -46,18 +46,15 @@ void PointShadowPass::Execute(gldx::RenderFrame& frame) {
 
             const glm::mat4& faceMatrix = point->faceMatrix(face);
 
-            // Plain meshes: terrain, targets, lamp posts, character/zombie proxies.
+            // Plain meshes: targets, lamp posts, character/zombie proxies.
+            // The terrain is excluded by World::DrawPointShadowCasters - see the
+            // comment there for why drawing the ground into a lamp cube makes the
+            // whole lamp pool shade itself.
             meshDepth_.Use();
             meshDepth_.Set("uViewProj", faceMatrix);
             meshDepth_.Set("uLightPos", lightPos);
             meshDepth_.Set("uRange", lightRange);
-            if (frame.scene) {
-                for (gldx::SceneNode* node : frame.scene->ShadowCasters()) {
-                    if (!node->hasRenderable()) continue;
-                    meshDepth_.Set("uModel", node->world());
-                    node->mesh()->Draw();
-                }
-            }
+            world_.DrawPointShadowCasters(meshDepth_);
             // Character: the same cheap body proxy the cascade pass uses.
             meshDepth_.Set("uModel",
                 glm::translate(glm::mat4(1.0f),

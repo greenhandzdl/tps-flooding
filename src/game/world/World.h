@@ -43,6 +43,16 @@ public:
     void DrawInstancesDepth(const gldx::ShaderProgram& program) const;
     // Point-light depth pass: the program already has uViewProj/uLightPos/uRange set.
     void DrawInstancesPointDepth(const gldx::ShaderProgram& program) const;
+    // Lamp depth-cube casters: the scene's shadow casters minus the terrain.
+    // The terrain is deliberately left out. A lamp hangs 2.18 m above the ground
+    // and lights a 24 m sphere, so the ground wraps almost the whole lower
+    // hemisphere of the cube; at 512x512 the texel footprint there is tens of
+    // centimetres, far wider than the depth bias that keeps character shadows
+    // crisp. Drawing the ground makes it shadow itself across the entire lamp
+    // pool (a hard dark disc centred on the lamp) and buries the real shadows in
+    // it. The ground is a receiver here; WorldShadowPass::Execute omits the
+    // terrain from the cascades for the same reason.
+    void DrawPointShadowCasters(const gldx::ShaderProgram& program) const;
     void SetShadingState(const ShadingState& shading) noexcept { shading_ = &shading; }
     void ApplyShading();
 

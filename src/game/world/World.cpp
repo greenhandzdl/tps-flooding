@@ -740,6 +740,17 @@ void World::DrawInstancesPointDepth(const gldx::ShaderProgram& program) const {
     }
 }
 
+void World::DrawPointShadowCasters(const gldx::ShaderProgram& program) const {
+    gldx::RenderContext::AssertRenderThread("World::DrawPointShadowCasters");
+    program.Use();
+    for (gldx::SceneNode* node : scene_.ShadowCasters()) {
+        if (node == terrainNode_) continue;
+        if (!node->hasRenderable()) continue;
+        program.Set("uModel", node->world());
+        node->mesh()->Draw();
+    }
+}
+
 void World::DrawInstancesDepth(const gldx::ShaderProgram& program) const {
     gldx::RenderContext::AssertRenderThread("World::DrawInstancesDepth");
     glEnable(GL_DEPTH_TEST);
