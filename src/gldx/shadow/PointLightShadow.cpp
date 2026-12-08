@@ -2,6 +2,10 @@ module;
 
 #include "gldx/gmf.hpp"
 
+#include <cstdio>
+#include <cstdlib>
+#include <vector>
+
 module gldx;
 
 namespace gldx {
@@ -64,8 +68,14 @@ void PointLightShadow::Update(const glm::vec3& position, float range) {
 
 void PointLightShadow::BeginFace(int face) {
     RenderContext::AssertRenderThread("PointLightShadow::BeginFace");
-    fbo_.Bind();
+    // AttachCubeFaceDepth binds the FBO, attaches the face and then unbinds it
+    // (glBindFramebuffer(..., 0)). Binding first and attaching second would
+    // therefore leave the *default* framebuffer bound: the clear, the
+    // glDrawBuffer(GL_NONE) and every draw would land on the window, the cube
+    // face would stay at its cleared value, and GL_NONE would leak into the
+    // default draw buffer. Attach first, then bind.
     fbo_.AttachCubeFaceDepth(depthCube_, kCubeFaceTargets[face]);
+    fbo_.Bind();
     glViewport(0, 0, resolution_, resolution_);
     // Depth-only target: no colour attachment, so nothing is drawn to a slot.
     glDrawBuffer(GL_NONE);
@@ -77,6 +87,14 @@ void PointLightShadow::BeginFace(int face) {
     glCullFace(GL_BACK);
     glClearDepth(1.0f);
     glClear(GL_DEPTH_BUFFER_BIT);
+    if (std::getenv("GLDX_POINTSHADOW_TRACE")) {
+        static bool logged = false;
+        if (!logged) {
+            logged = true;
+            std::fprintf(stderr, "[pshadow] fbo complete=%d glerr=0x%x\n",
+                         fbo_.CheckComplete() ? 1 : 0, glGetError());
+        }
+    }
 }
 
 void PointLightShadow::EndFace() {

@@ -111,6 +111,9 @@ private:
     std::optional<gldx::ShaderProgram> pbr_;
     std::optional<gldx::ShaderProgram> depth_;
     std::optional<gldx::ShaderProgram> instanceDepth_;
+    // Point-light depth: linear-distance variants for the lamp cube.
+    std::optional<gldx::ShaderProgram> pointMeshDepth_;
+    std::optional<gldx::ShaderProgram> pointInstancedDepth_;
     gldx::CascadedShadowMap shadowMap_;
     // Omnidirectional shadow for the nearest lamp (night / dusk only).
     gldx::PointLightShadow pointShadow_;

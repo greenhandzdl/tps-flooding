@@ -41,6 +41,8 @@ public:
     void DrawInstancesGBuffer(const gldx::ShaderProgram& program,
                               const gldx::RenderFrame& frame) const;
     void DrawInstancesDepth(const gldx::ShaderProgram& program) const;
+    // Point-light depth pass: the program already has uViewProj/uLightPos/uRange set.
+    void DrawInstancesPointDepth(const gldx::ShaderProgram& program) const;
     void SetShadingState(const ShadingState& shading) noexcept { shading_ = &shading; }
     void ApplyShading();
 

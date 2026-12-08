@@ -54,8 +54,12 @@ float PointShadowFactor(vec3 worldPos, vec3 lightPos, float range) {
     vec3 toLight = lightPos - worldPos;
     float dist = length(toLight);
     if (dist >= range) return 1.0;
-    vec3 dir = toLight / max(dist, 1e-4);
-    float projDist = (dist - 0.1) / max(range - 0.1, 1e-4);
+    // The cube depth was rendered from the lamp, so a sample direction
+    // must point from the lamp toward the fragment. Using toLight (fragment ->
+    // lamp) samples the opposite hemisphere: the shadow lands on the wrong
+    // side, or reads sky depth and disappears entirely.
+    vec3 dir = -toLight / max(dist, 1e-4);
+    float projDist = clamp(dist / max(range, 1e-3), 0.0, 1.0);
     float text = 1.0 / 512.0;
     float bias = 0.0025 * (0.4 + dist / max(range, 1e-3) * 1.6);
     vec3 up = abs(dir.y) < 0.99 ? vec3(0.0, 1.0, 0.0) : vec3(1.0, 0.0, 0.0);

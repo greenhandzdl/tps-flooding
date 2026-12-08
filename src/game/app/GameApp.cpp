@@ -180,7 +180,32 @@ GameApp::GameApp(gldx::win::Window& window, GameOptions options)
         instanceDepth_.emplace(std::move(*instanceDepth));
         // Point-shadow depth cube for the nearest lamp. 512 is enough at the
         // lamp ranges used here (a 24 m lamp covers ~5 cm per texel).
-        pointShadow_.Init(512);
+    }
+    // Point shadow is independent of the CSM switch: it has its own toggle.
+    if (options_.pointShadow) {
+    pointShadow_.Init(512);
+
+    // Point-light depth programs. They write linear distance/range into the
+    // cube (see kPointDepthFragment): the lit shaders compare a linear
+    // distance, so a perspective depth buffer would read as fully occluded.
+    auto pointMeshDepth = gldx::ShaderProgram::CreateFromSource(
+        gldx::shaders::kPointDepthVertex, gldx::shaders::kPointDepthFragment);
+    if (!pointMeshDepth) {
+        std::fprintf(stderr, "[game] point mesh depth shader: %s\n",
+                     pointMeshDepth.error().c_str());
+        valid_ = false;
+        return;
+    }
+    pointMeshDepth_ = std::move(*pointMeshDepth);
+    auto pointInstancedDepth = gldx::ShaderProgram::CreateFromSource(
+        gldx::shaders::kPointDepthInstancedVertex, gldx::shaders::kPointDepthFragment);
+    if (!pointInstancedDepth) {
+        std::fprintf(stderr, "[game] point instanced depth shader: %s\n",
+                     pointInstancedDepth.error().c_str());
+        valid_ = false;
+        return;
+    }
+    pointInstancedDepth_ = std::move(*pointInstancedDepth);
     }
     auto pbr = gldx::ShaderProgram::CreateFromSource(
         gldx::shaders::kPbrVertex, gldx::shaders::kPbrFragment);
@@ -241,8 +266,14 @@ GameApp::GameApp(gldx::win::Window& window, GameOptions options)
         renderer_.AddPass(std::make_unique<WorldShadowPass>(world_, *instanceDepth_));
         renderer_.AddPass(std::make_unique<CharacterDepthPass>(character_));
         renderer_.AddPass(std::make_unique<ZombieDepthPass>(zombies_));
+    }
+    // The lamp depth cube has its own switch, so its pass is registered even
+    // when --off shadows disables the cascades; Execute() early-outs when the
+    // shadow is inactive.
+    if (options_.pointShadow) {
         auto pointShadow = std::make_unique<PointShadowPass>(
-            pointShadow_, *depth_, world_, character_, zombies_);
+            pointShadow_, *pointMeshDepth_, *pointInstancedDepth_,
+            world_, character_, zombies_);
         pointShadowPass_ = pointShadow.get();
         renderer_.AddPass(std::move(pointShadow));
     }
@@ -984,6 +1015,7 @@ void GameApp::OnFrame(gldx::win::FrameInfo& info) {
     frame.lightSetup = lightSetup_;
     frame.shadow.enabled = options_.shadows;
     frame.shadow.map = &shadowMap_;
+    // Attached regardless of --off shadows: the lamp cube has its own path.
     frame.shadow.point = &pointShadow_;
     frame.shadow.depth = depth_ ? &*depth_ : nullptr;
     frame.shadow.sunToward = -lightSetup_.sun.direction;

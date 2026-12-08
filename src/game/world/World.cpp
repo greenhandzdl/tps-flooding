@@ -718,6 +718,28 @@ void World::DrawInstancesGBuffer(const gldx::ShaderProgram& program,
     }
 }
 
+void World::DrawInstancesPointDepth(const gldx::ShaderProgram& program) const {
+    gldx::RenderContext::AssertRenderThread("World::DrawInstancesPointDepth");
+    glEnable(GL_DEPTH_TEST);
+    glDepthFunc(GL_LESS);
+    glDepthMask(GL_TRUE);
+    glDisable(GL_BLEND);
+    glEnable(GL_CULL_FACE);
+    glCullFace(GL_BACK);
+    program.Use();
+    auto draw = [&](const gldx::InstancedMesh& mesh) {
+        if (!mesh.valid()) return;
+        mesh.Draw();
+    };
+    draw(trees_);
+    draw(rocks_);
+    if (distantLampsVisible_) {
+        draw(lampPoleInstances_);
+        draw(lampShadeInstances_);
+        draw(lampBulbInstances_);
+    }
+}
+
 void World::DrawInstancesDepth(const gldx::ShaderProgram& program) const {
     gldx::RenderContext::AssertRenderThread("World::DrawInstancesDepth");
     glEnable(GL_DEPTH_TEST);
