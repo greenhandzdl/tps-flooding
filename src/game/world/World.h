@@ -52,7 +52,12 @@ public:
     // pool (a hard dark disc centred on the lamp) and buries the real shadows in
     // it. The ground is a receiver here; WorldShadowPass::Execute omits the
     // terrain from the cascades for the same reason.
-    void DrawPointShadowCasters(const gldx::ShaderProgram& program) const;
+    // lightPos is the lamp whose cube is being written; its own fixtures are
+    // skipped because a point light sitting inside a closed shade, or level
+    // with its own pole top, shadows the whole pool or throws a degenerate
+    // ray across it.
+    void DrawPointShadowCasters(const gldx::ShaderProgram& program,
+                                const glm::vec3& lightPos) const;
     void SetShadingState(const ShadingState& shading) noexcept { shading_ = &shading; }
     void ApplyShading();
 

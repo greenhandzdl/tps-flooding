@@ -685,11 +685,23 @@ inline const char* kPointDepthInstancedVertex = R"GLSL(#version 410 core
 layout(location=0) in vec3 aPos;
 layout(location=4) in mat4 aInstance;   // instance transform (locations 4-7)
 uniform mat4 uViewProj;
+uniform vec3 uLightPos;                 // the lamp this cube belongs to
+uniform float uRange;                   // its reach in metres
 out vec3 vWorldPos;
 void main() {
     vec4 world = aInstance * vec4(aPos, 1.0);
     vWorldPos = world.xyz;
     gl_Position = uViewProj * world;
+    // A lamp reaches uRange metres and the cube is written for that lamp alone,
+    // so an instance beyond it can never appear in the depth map. The vegetation
+    // field is ~1400 trees spread over 400 m while a lamp covers 24 m, so without
+    // this test better than 99% of the instances are transform+rasterised six
+    // times per frame for nothing. Collapsing them to a degenerate clip position
+    // keeps one draw call and lets the hardware discard them before
+    // rasterisation.
+    if (distance(world.xyz, uLightPos) > uRange) {
+        gl_Position = vec4(2.0, 2.0, 2.0, 1.0);  // outside the clip volume
+    }
 }
 )GLSL";
 

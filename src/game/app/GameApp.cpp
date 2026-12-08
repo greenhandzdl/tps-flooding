@@ -933,24 +933,30 @@ void GameApp::UpdateEnvironment() {
         }
         lastEnvironmentScene_ = scene_;
     }
-    // Pick the lamp closest to the camera and rebuild its six face matrices.
+    // Pick the lamp closest to the CHARACTER, not to the camera, and rebuild its
+    // six face matrices. Keying off the eye made the shadowed lamp change every
+    // time the camera orbited: the pool the player stands in kept its lighting
+    // but lost its shadow, and a lamp on the far side of the orbit took the cube
+    // instead. Keying off the character makes the choice view-independent, which
+    // is what "the lamp I am standing under" means.
+    //
     // Only one lamp is shadowed per frame; the others keep plain falloff, which
     // keeps the six extra depth renders bounded. Daytime has no point lights at
     // all (LampMode::Off), so the pass early-outs and costs nothing.
     bool pointShadowActive = false;
     if (options_.pointShadow && !lightSetup_.points.empty()) {
-        const glm::vec3 eye = camera.Position();
+        const glm::vec3 focus = character_.position();
         std::size_t nearest = 0;
         float nearestDistance = std::numeric_limits<float>::max();
         for (std::size_t i = 0; i < lightSetup_.points.size(); ++i) {
-            const float d = glm::distance(lightSetup_.points[i].position, eye);
+            const float d = glm::distance(lightSetup_.points[i].position, focus);
             if (d < nearestDistance) {
                 nearestDistance = d;
                 nearest = i;
             }
         }
-        // Only lamps the player can actually see into; beyond ~40 m the cube
-        // would be wasted.
+        // The cube only covers one lamp range, so a lamp further than that from
+        // the player cannot shadow anything the player is looking at.
         if (nearestDistance <= 40.0f) {
             pointShadow_.Update(lightSetup_.points[nearest].position,
                                 lightSetup_.points[nearest].range);
@@ -958,6 +964,22 @@ void GameApp::UpdateEnvironment() {
         }
     }
     if (!pointShadowActive) pointShadow_.Disable();
+    // Static lamps plus moving casters: the cube only has to be rebuilt when the
+    // lamp changes, when the casters have moved enough to matter, or when the
+    // frame is being captured (so a --snapshot run never reads a stale cube).
+    // Six face renders of the whole caster set are the expensive part of this
+    // pass, and on a frozen frame they would all produce identical pixels.
+    static glm::vec3 lastShadowLight{0.0f};
+    static glm::vec3 lastShadowFocus{0.0f};
+    const bool lightMoved = !pointShadowActive
+        || glm::distance(lastShadowLight, pointShadow_.position()) > 1e-3f;
+    const bool castersMoved = glm::distance(lastShadowFocus, character_.position()) > 0.02f;
+    if (pointShadowActive) {
+        lastShadowLight = pointShadow_.position();
+        lastShadowFocus = character_.position();
+    }
+    pointShadow_.SetDirty(lightMoved || castersMoved
+                          || options_.freezeAt > 0.0 || !options_.snapshot.empty());
     lights_.Update(lightSetup_, camera.Position());
 }
 

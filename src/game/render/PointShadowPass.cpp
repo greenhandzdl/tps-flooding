@@ -38,7 +38,7 @@ void PointShadowPass::Execute(gldx::RenderFrame& frame) {
     // the shader only takes the shadow path when pointShadowInfo.x is 1, so the
     // bound cube is never sampled, and an unbound sampler would otherwise kill
     // the point lights on a --off pointshadow run.
-    if (point->active()) {
+    if (point->active() && point->dirty()) {
         const glm::vec3 lightPos = point->position();
         const float lightRange = point->range();
         for (int face = 0; face < 6; ++face) {
@@ -54,7 +54,7 @@ void PointShadowPass::Execute(gldx::RenderFrame& frame) {
             meshDepth_.Set("uViewProj", faceMatrix);
             meshDepth_.Set("uLightPos", lightPos);
             meshDepth_.Set("uRange", lightRange);
-            world_.DrawPointShadowCasters(meshDepth_);
+            world_.DrawPointShadowCasters(meshDepth_, lightPos);
             // Character: the same cheap body proxy the cascade pass uses.
             meshDepth_.Set("uModel",
                 glm::translate(glm::mat4(1.0f),

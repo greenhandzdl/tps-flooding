@@ -445,7 +445,15 @@ void World::BuildLamps() {
         lamp.shade = &scene_.CreateRoot();
         lamp.shade->SetRenderable(&lampShadeMesh_, &lampPoleMaterial_);
         lamp.shade->local().translation = glm::vec3(xz.x + direction * 0.55f, ground + 2.20f, xz.y);
-        lamp.shade->castsShadow = true;
+        // The shade is the light's own housing, not scenery: the bulb sits at
+        // ground + 2.18 and the shade is a CLOSED cylinder spanning
+        // [2.11, 2.29] around it, so putting the shade in a lamp's depth cube
+        // puts it around the depth camera itself - the bottom cap is 7 cm below
+        // the bulb, i.e. every downward ray hits it 0.07 m after leaving the
+        // light, and the entire pool is classified as shadow. The lamp then
+        // glows while lighting nothing. Keep it out of the cube (it still casts
+        // the directional shadow, where it is ordinary geometry).
+        lamp.shade->castsShadow = false;
         lamp.interior = &scene_.CreateRoot();
         lamp.interior->SetRenderable(&lampInteriorMesh_, &lampInteriorMaterial_);
         lamp.interior->local().translation = glm::vec3(xz.x + direction * 0.55f, ground + 2.10f, xz.y);
@@ -470,33 +478,46 @@ std::vector<gldx::PointLight> World::UpdateLamps(LampMode mode) {
         ? glm::vec4(5.0f, 2.6f, 1.1f, 1.0f)
         : (mode == LampMode::Dusk ? glm::vec4(2.0f, 1.0f, 0.4f, 1.0f)
                                  : glm::vec4(0.06f, 0.08f, 0.12f, 1.0f));
+    // Every lamp that can light the player, ordered by distance to the player and
+    // then truncated to the shader budget. The important part is that the budget
+    // is applied AFTER sorting, across the hand-placed lamps and the streamed
+    // distant ones together: the old code appended the hand lamps first, asked
+    // for only four distant lamps within 22 m, and then silently resized the
+    // whole list to 8. Whenever six hand lamps were in range the distant lamps
+    // got dropped, so the lamp the player was standing next to could be a purely
+    // emissive bulb with no light attached - it glowed and lit nothing.
+    struct Candidate { float distance; glm::vec3 position; float range; float intensity; };
+    std::vector<Candidate> candidates;
     for (const auto& lamp : lamps_) {
         lamp.bulb->visible = visible;
         lamp.interior->visible = visible;
         if (!visible) continue;
-        if (glm::distance(glm::vec2(lamp.position.x, lamp.position.z), focus_) > 24.0f)
-            continue; // Do not upload lights that cannot affect the player.
-        lights.push_back({lamp.position, 24.0f,
-                          glm::vec3(1.0f, 0.55f, 0.22f),
-                          mode == LampMode::Night ? 24.0f : 4.0f});
+        const float distance = glm::distance(glm::vec2(lamp.position.x, lamp.position.z), focus_);
+        // Beyond the lamp range there is nothing to light near the player, and the
+        // pool itself is out of reach, so uploading it only costs shader time.
+        if (distance > 24.0f) continue;
+        candidates.push_back({distance, lamp.position, 24.0f,
+                              mode == LampMode::Night ? 24.0f : 4.0f});
     }
     if (visible) {
-        std::vector<std::pair<float, glm::vec3>> candidates;
         for (const auto& position : distantLampPositions_) {
             const float distance = glm::distance(glm::vec2(position.x, position.z), focus_);
-            if (distance <= 22.0f) candidates.emplace_back(distance, position);
-        }
-        std::sort(candidates.begin(), candidates.end(), [](const auto& a, const auto& b) {
-            return a.first < b.first;
-        });
-        const std::size_t count = std::min<std::size_t>(4, candidates.size());
-        for (std::size_t i = 0; i < count; ++i) {
-            lights.push_back({candidates[i].second, 22.0f,
-                              glm::vec3(1.0f, 0.55f, 0.22f),
-                              mode == LampMode::Night ? 8.0f : 2.0f});
+            if (distance > 22.0f) continue;
+            candidates.push_back({distance, position, 22.0f,
+                                  mode == LampMode::Night ? 8.0f : 2.0f});
         }
     }
-    if (lights.size() > 8) lights.resize(8);
+    std::sort(candidates.begin(), candidates.end(), [](const auto& a, const auto& b) {
+        return a.distance < b.distance;
+    });
+    // Keep headroom under kMaxPointLights (32) because the fragment stage loops
+    // over every uploaded light for every lit pixel.
+    constexpr std::size_t kLampBudget = 12;
+    if (candidates.size() > kLampBudget) candidates.resize(kLampBudget);
+    for (const auto& candidate : candidates) {
+        lights.push_back({candidate.position, candidate.range,
+                          glm::vec3(1.0f, 0.55f, 0.22f), candidate.intensity});
+    }
     return lights;
 }
 
@@ -734,18 +755,29 @@ void World::DrawInstancesPointDepth(const gldx::ShaderProgram& program) const {
     draw(trees_);
     draw(rocks_);
     if (distantLampsVisible_) {
+        // Poles cast; shades and bulbs do not. Their bulbs sit at exactly the
+        // light position of whichever lamp this cube belongs to, so drawing them
+        // would either drop a closed cylinder around the depth camera (the shade)
+        // or a sphere at its origin (the bulb) and shadow the whole pool.
         draw(lampPoleInstances_);
-        draw(lampShadeInstances_);
-        draw(lampBulbInstances_);
     }
 }
 
-void World::DrawPointShadowCasters(const gldx::ShaderProgram& program) const {
+void World::DrawPointShadowCasters(const gldx::ShaderProgram& program,
+                                   const glm::vec3& lightPos) const {
     gldx::RenderContext::AssertRenderThread("World::DrawPointShadowCasters");
     program.Use();
     for (gldx::SceneNode* node : scene_.ShadowCasters()) {
         if (node == terrainNode_) continue;
         if (!node->hasRenderable()) continue;
+        // The lamp's own fixtures are part of the light, not scenery. The bulb
+        // sits at ground + 2.18 while the pole top reaches ground + 2.20, so a
+        // pole in its own cube is an occluder at (or above) the light height: its
+        // shadow runs to infinity and paints a hard band across the pool. Keep
+        // anything within arm's reach of this lamp out of its own cube; the same
+        // fixtures still cast under every other lamp and under the sun.
+        const glm::vec3 origin = glm::vec3(node->world()[3]);
+        if (glm::distance(origin, lightPos) < 1.5f) continue;
         program.Set("uModel", node->world());
         node->mesh()->Draw();
     }

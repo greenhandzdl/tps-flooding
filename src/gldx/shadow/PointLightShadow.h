@@ -45,6 +45,14 @@ public:
     void Update(const glm::vec3& position, float range);
     // Drop the shadow (daytime, or no lamp in range). The pass then early-outs.
     void Disable() noexcept { active_ = false; }
+
+    // Whether Execute() has to re-render the six faces this frame. The cube is
+    // only a function of the lamp transform and whatever was drawn into it, so a
+    // caller whose casters and lamp have not moved can leave the previous cube in
+    // place: the six face renders are the whole cost of the pass and a static
+    // frame would reproduce them byte for byte.
+    void SetDirty(bool dirty) noexcept { dirty_ = dirty; }
+    [[nodiscard]] bool dirty() const noexcept { return dirty_; }
     void BeginFace(int face);
     void EndFace();
     void Upload();
@@ -69,6 +77,9 @@ private:
     glm::vec3 position_{0.0f};
     float range_ = 0.0f;
     bool active_ = false;
+    // Default true: a freshly created cube has never been rendered, so the first
+    // Execute() must fill it even if the caller forgets to mark it.
+    bool dirty_ = true;
     int  resolution_ = 0;
     bool valid_ = false;
 };
